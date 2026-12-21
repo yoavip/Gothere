@@ -44,4 +44,31 @@ def delay_statistics(planned_actual_pairs:list[tuple[str,str]])->dict:
         if p.utcoffset() is None or a.utcoffset() is None: raise ValueError('Timezone required')
         delays.append((a-p).total_seconds()/60)
     return {'sample_size':len(delays),'mean_minutes':mean(delays),'median_minutes':median(delays),'over_10_minutes_pct':100*sum(x>10 for x in delays)/len(delays),'min_minutes':min(delays),'max_minutes':max(delays)}
+
+# Unified gateway, preserving existing MCP tool names.
+from gateway import Gateway, TransitService
+from databus_adapter import Databus
+service = TransitService(Gateway({"databus": Databus(get)}), {
+    "dataset_schema": ("databus", "schema"),
+    "dataset_query": ("databus", "query"),
+})
+
+@mcp.tool(annotations=ToolAnnotations(readOnlyHint=True))
+def capabilities() -> dict:
+    """Report configured GoThere providers and operations."""
+    return {"providers":["databus"], "operations":list(service.routes),
+            "unavailable":["autoto","busbuzz","plan_journey","live_arrivals"]}
+
+@mcp.tool(annotations=ToolAnnotations(readOnlyHint=True))
+def dataset_schema(endpoint: str) -> dict:
+    """Inspect a supported dataset."""
+    return service.query("dataset_schema", {"endpoint":endpoint})
+
+@mcp.tool(annotations=ToolAnnotations(readOnlyHint=True))
+def dataset_query(endpoint: str, filters: dict[str,str], limit: int=100, offset: int=0) -> dict:
+    """Query a supported dataset with explicit provenance."""
+    result = service.query("dataset_query", {"endpoint":endpoint,"filters":filters,"limit":limit,"offset":offset})
+    return {"provider":"databus","dataset":endpoint,
+            "evidence_kind":"scheduled" if endpoint.startswith("gtfs_") else "provider_reported", **result}
+
 if __name__=='__main__': mcp.run(transport='streamable-http')
