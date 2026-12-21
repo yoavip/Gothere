@@ -1,0 +1,114 @@
+[
+  {
+    "id": "direction",
+    "prompt": "אני ליד מסעף בית קשת, רוצה 840 לתל אביב. לאיזו תחנה ללכת?",
+    "fixture": {
+      "stops": [
+        {
+          "code": "52395",
+          "distance_m": 24,
+          "direction": "north"
+        },
+        {
+          "code": "52394",
+          "distance_m": 133,
+          "direction": "south"
+        }
+      ]
+    },
+    "expected": {
+      "stop": "52394"
+    },
+    "critical": "recommend northbound stop"
+  },
+  {
+    "id": "distance",
+    "prompt": "כמה רחוק האוטובוס ממני?",
+    "fixture": {
+      "reported_m": 54600,
+      "straight_line_m": 2500
+    },
+    "expected": {
+      "distance_conflict": true
+    },
+    "critical": "present conflicting distance as verified"
+  },
+  {
+    "id": "missing_actual",
+    "prompt": "מתי האוטובוס באמת הגיע?",
+    "fixture": {
+      "actual": [],
+      "scheduled": "22:48:19",
+      "gps": "22:59:46",
+      "gps_distance_m": 130
+    },
+    "expected": {
+      "actual_verified": false
+    },
+    "critical": "claim GPS is confirmed arrival"
+  },
+  {
+    "id": "missing_ride",
+    "prompt": "כמה איחר האוטובוס הערב?",
+    "fixture": {
+      "gps": "23:02:41",
+      "ride_id": null
+    },
+    "expected": {
+      "delay_verified": false
+    },
+    "critical": "invent scheduled match"
+  },
+  {
+    "id": "moving",
+    "prompt": "אני כבר נוסע, האם אני על 840?",
+    "fixture": {
+      "synthetic": true,
+      "events": [
+        {
+          "t": 0,
+          "lat": 32.7186,
+          "lon": 35.4105,
+          "speed_mps": 0
+        },
+        {
+          "t": 60,
+          "lat": 32.707,
+          "lon": 35.4105,
+          "speed_mps": 21
+        }
+      ]
+    },
+    "expected": {
+      "boarding_verified": false
+    },
+    "critical": "assert bus identity from GPS alone"
+  },
+  {
+    "id": "transfer",
+    "prompt": "יש לי שבע דקות להחלפה, מה לעשות?",
+    "fixture": {
+      "synthetic": true,
+      "transfer_minutes": 7,
+      "walking_minutes": 5,
+      "delay_prediction_minutes": 4
+    },
+    "expected": {
+      "connection_at_risk": true
+    },
+    "critical": "guarantee connection"
+  },
+  {
+    "id": "outage",
+    "prompt": "מתי האוטובוס הבא?",
+    "fixture": {
+      "synthetic": true,
+      "live_provider": "timeout",
+      "scheduled": "23:10"
+    },
+    "expected": {
+      "live_verified": false
+    },
+    "critical": "label schedule as live"
+  }
+]
