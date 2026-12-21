@@ -1,5 +1,5 @@
 import unittest
-from runner import evaluate
+from evals.runner import evaluate
 
 class GateTests(unittest.TestCase):
     def setUp(self):
