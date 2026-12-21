@@ -56,8 +56,8 @@ service = TransitService(Gateway({"databus": Databus(get)}), {
 @mcp.tool(annotations=ToolAnnotations(readOnlyHint=True))
 def capabilities() -> dict:
     """Report configured GoThere providers and operations."""
-    return {"providers":["databus"], "operations":list(service.routes),
-            "unavailable":["autoto","busbuzz","plan_journey","live_arrivals"]}
+    return {"providers":["databus","busbuzz"], "operations":list(service.routes)+["find_stops","scheduled_arrivals","when_to_leave"],
+            "unavailable":["autoto","plan_journey","live_arrivals"]}
 
 @mcp.tool(annotations=ToolAnnotations(readOnlyHint=True))
 def dataset_schema(endpoint: str) -> dict:
@@ -70,5 +70,45 @@ def dataset_query(endpoint: str, filters: dict[str,str], limit: int=100, offset:
     result = service.query("dataset_query", {"endpoint":endpoint,"filters":filters,"limit":limit,"offset":offset})
     return {"provider":"databus","dataset":endpoint,
             "evidence_kind":"scheduled" if endpoint.startswith("gtfs_") else "provider_reported", **result}
+
+
+from mcp import ClientSession
+from mcp.client.streamable_http import streamablehttp_client
+import asyncio
+
+busbuzz_slots = asyncio.Semaphore(1)
+
+async def busbuzz_call(tool, args):
+    args = {k:v for k,v in args.items() if v is not None}
+    if len(json.dumps(args).encode()) > 4096:
+        raise ValueError("Request too large")
+    async with busbuzz_slots:
+        async with asyncio.timeout(35):
+            async with streamablehttp_client("https://busbuzz.online/mcp") as (read, write, _):
+                async with ClientSession(read, write) as session:
+                    await session.initialize()
+                    result = await session.call_tool(tool, arguments=args)
+                    if result.isError:
+                        raise RuntimeError("BusBuzz request failed")
+                    return {"provider":"BusBuzz","evidence_kind":"scheduled",
+                            "attribution":"Israel Ministry of Transport (GTFS)",
+                            "result":result.model_dump(mode="json")}
+
+@mcp.tool(annotations=ToolAnnotations(readOnlyHint=True))
+async def find_stops(query: str | None=None, lat: float | None=None, lon: float | None=None, radiusMeters: int | None=None) -> dict:
+    """Find public transit stops using BusBuzz."""
+    return await busbuzz_call("find_stops",locals())
+
+@mcp.tool(annotations=ToolAnnotations(readOnlyHint=True))
+async def scheduled_arrivals(stopCode: str, line: str | None=None, directionId: str | None=None, toStopCode: str | None=None, from_time: str | None=None, arriveBy: str | None=None) -> dict:
+    """Scheduled departures only, not live predictions."""
+    args = locals().copy()
+    args["from"] = args.pop("from_time")
+    return await busbuzz_call("get_next_arrivals",args)
+
+@mcp.tool(annotations=ToolAnnotations(readOnlyHint=True))
+async def when_to_leave(stopCode: str, line: str, walkingMinutes: int, directionId: str | None=None, marginMinutes: int | None=None) -> dict:
+    """Calculate departure from home based on scheduled bus times."""
+    return await busbuzz_call("when_to_leave",locals())
 
 if __name__=='__main__': mcp.run(transport='streamable-http')
