@@ -53,6 +53,7 @@ def delay_statistics(planned_actual_pairs:list[tuple[str,str]])->dict:
 from gateway import Gateway, TransitService
 from live_gateway import LiveGateway
 import route_gateway
+import journey_router
 live_gateway = LiveGateway()
 from databus_adapter import Databus
 service = TransitService(Gateway({"databus": Databus(get)}), {
@@ -64,10 +65,14 @@ service = TransitService(Gateway({"databus": Databus(get)}), {
 @audited
 def capabilities() -> dict:
     """Report configured GoThere providers and operations."""
-    return {"providers":["databus","busbuzz"], "operations":list(service.routes)+["find_stops","scheduled_arrivals","when_to_leave","route_provider_status","live_arrivals"] + (["plan_journey"] if os.getenv("FREEBUS_BASE_URL") else []),
+    routing = journey_router.routing_capabilities()
+    operations = list(service.routes) + ["find_stops", "scheduled_arrivals", "when_to_leave", "route_provider_status", "live_arrivals"]
+    unavailable = ["autoto"]
+    (operations if routing["configured"] else unavailable).append("plan_journey")
+    (operations if routing["google_configuration"]["configured"] else unavailable).append("google_plan_journey")
+    return {"providers":["databus","busbuzz"] + routing["providers"], "operations":operations,
             "live_position_providers":list(live_gateway.adapters), "live_position_modes":["fallback","compare","merge"],
-            "route_planner": {"provider":"freebus","configured":bool(os.getenv("FREEBUS_BASE_URL")), "google_routes":"private_trial_only"},
-            "unavailable":["autoto"] + ([] if os.getenv("FREEBUS_BASE_URL") else ["plan_journey"])}
+            "route_planner":routing, "unavailable":unavailable}
 
 @mcp.tool(annotations=ToolAnnotations(readOnlyHint=True))
 @audited
@@ -135,31 +140,22 @@ def live_vehicle_positions(line_ref: str, mode: str="compare") -> dict:
 @mcp.tool(annotations=ToolAnnotations(readOnlyHint=True))
 @audited
 def route_provider_status() -> dict:
-    """Check live readiness, feed version and realtime health of the configured FreeBus engine."""
-    return route_gateway.status()
+    """Check FreeBus readiness and Google configuration without spending Google quota."""
+    return {**route_gateway.status(), "route_planner": journey_router.routing_capabilities()}
+
 
 @mcp.tool(annotations=ToolAnnotations(readOnlyHint=True))
 @audited
-def plan_journey(origin: str, destination: str, depart_after: str | None=None, arrive_by: str | None=None, max_walk_meters: int=1000, max_transfers: int=4, results: int=3, modes: str | None=None) -> dict:
-    """Door-to-door public transit itinerary. Coordinates lat,lon or stop:<GTFS ID>; exactly one ISO time anchor or neither. Modes GTFS codes, e.g. 2,3 (rail,bus). Walking may be estimated. Never infer live arrivals from schedule; check status and leg annotations."""
-    return route_gateway.plan(origin,destination,depart_after,arrive_by,max_walk_meters,max_transfers,results,modes)
+def plan_journey(origin: str, destination: str, depart_after: str | None=None, arrive_by: str | None=None, max_walk_meters: int=1000, max_transfers: int=4, results: int=3, modes: str | None=None, provider: str="auto") -> dict:
+    """Plan a public transit journey through FreeBus or Google Routes. Select provider=google_routes explicitly with lat,lon coordinates; automatic Google selection requires operator opt-in. Use exactly one ISO time anchor or neither. Hard walking, transfer and requested GTFS mode limits apply. Google estimates are not verified live arrivals; display Google Maps attribution."""
+    return journey_router.plan(origin, destination, depart_after, arrive_by, max_walk_meters, max_transfers, results, modes, provider)
 
-
-from google_routes import compute_routes as google_compute_routes
-google_lock = threading.Lock()
 
 @mcp.tool(annotations=ToolAnnotations(readOnlyHint=True))
 @audited
-def google_plan_journey(origin_lat: float, origin_lon: float, destination_lat: float, destination_lon: float, mode: str="TRANSIT", departure_time: str | None=None) -> dict:
-    """Google route estimates, not verified live vehicle positions. Monthly quota of 1000 requests."""
-    dsn = os.getenv("DATABASE_URL")
-    if not dsn:
-        raise RuntimeError("Google quota storage not configured")
-    from google_quota import reserve
-    with google_lock:
-        usage = reserve(dsn)
-        return {**google_compute_routes(origin_lat, origin_lon, destination_lat, destination_lon, mode, departure_time), "quota": usage}
-
+def google_plan_journey(origin_lat: float, origin_lon: float, destination_lat: float, destination_lon: float, mode: str="TRANSIT", departure_time: str | None=None, arrival_time: str | None=None, alternatives: bool=True, preferred_transit_modes: list[str] | None=None, transit_routing_preference: str | None=None) -> dict:
+    """Google Maps route estimates, not verified live vehicle positions. TRANSIT, DRIVE or WALK; departure or arrival time for transit; alternatives and soft transit preferences. Traffic-aware DRIVE ETAs. Monthly quota of 1000 requests, no raw result storage."""
+    return journey_router.google_plan(origin_lat, origin_lon, destination_lat, destination_lon, mode, departure_time, arrival_time, alternatives, preferred_transit_modes, transit_routing_preference)
 
 
 @mcp.tool(annotations=ToolAnnotations(readOnlyHint=True))
@@ -180,7 +176,9 @@ async def live_arrivals(stopCode: str, line: str, directionId: str | None=None, 
         if None in (origin_lat,origin_lon,destination_lat,destination_lon):
             return {"status":"requires_coordinates"}
         try:
-            result=await asyncio.to_thread(google_plan_journey,origin_lat,origin_lon,destination_lat,destination_lon,"TRANSIT",now)
+            result=await asyncio.to_thread(google_plan_journey,origin_lat,origin_lon,destination_lat,destination_lon,"TRANSIT",now, alternatives=False)
+            if result.get("status") != "ok":
+                return {"status":result.get("status","error"),"estimates":[]}
             estimates=[]
             for route in result.get("routes",[]):
                 for leg in route.get("legs",[]):
