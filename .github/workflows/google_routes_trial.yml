@@ -1,0 +1,21 @@
+name: Google Routes private trial
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: google-routes-demo
+  cancel-in-progress: false
+jobs:
+  trial:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: One private transit smoke request
+        env:
+          GOOGLE_MAPS_DEMO_KEY: ${{ secrets.GOOGLE_MAPS_DEMO_KEY }}
+        run: python google_routes_trial.py 32.0836,34.7981 31.7883,35.2028
