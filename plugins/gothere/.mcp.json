@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "gothere": {
+      "type": "http",
+      "url": "https://databus-mcp.onrender.com/mcp"
+    }
+  }
+}
