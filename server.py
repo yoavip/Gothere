@@ -1,4 +1,5 @@
 import os, time, threading
+from operation_log import audited
 from urllib.request import urlopen
 from urllib.parse import urlencode
 import json
@@ -19,12 +20,14 @@ def get(path,params=None):
             if len(raw)>2_000_000: raise ValueError('Response too large; narrow filters')
             return json.loads(raw)
 @mcp.tool(annotations=ToolAnnotations(readOnlyHint=True))
+@audited
 def stride_schema(endpoint:str)->dict:
     """Inspect official API parameters and response schema before querying."""
     if endpoint not in ALLOWED: raise ValueError('Unsupported dataset')
     spec=get('/openapi.json'); op=spec['paths']['/'+endpoint+'/list']['get']; schema=op['responses']['200']['content']['application/json']['schema']; ref=schema.get('items',{}).get('$ref','').split('/')[-1]
     return {'description':op.get('description'),'parameters':op['parameters'],'response':spec['components']['schemas'].get(ref,schema)}
 @mcp.tool(annotations=ToolAnnotations(readOnlyHint=True))
+@audited
 def stride_query(endpoint:str,filters:dict[str,str],limit:int=100,offset:int=0)->dict:
     """Query public transit records. First inspect stride_schema. GTFS is planned; SIRI is reported, not necessarily actual arrival."""
     if endpoint not in ALLOWED or not 1<=limit<=500 or not 0<=offset<=10000 or not filters: raise ValueError('Use supported dataset, filters and bounded pagination')
@@ -33,6 +36,7 @@ def stride_query(endpoint:str,filters:dict[str,str],limit:int=100,offset:int=0)-
     rows=get('/'+endpoint+'/list',{**filters,'limit':limit,'offset':offset})
     return {'rows':rows,'possibly_more':isinstance(rows,list) and len(rows)==limit,'offset':offset}
 @mcp.tool(annotations=ToolAnnotations(readOnlyHint=True))
+@audited
 def delay_statistics(planned_actual_pairs:list[tuple[str,str]])->dict:
     """Summarize independently verified actual and planned arrival timestamps (ISO with timezone). Exclude predictions and duplicates."""
     from statistics import mean,median
@@ -57,6 +61,7 @@ service = TransitService(Gateway({"databus": Databus(get)}), {
 })
 
 @mcp.tool(annotations=ToolAnnotations(readOnlyHint=True))
+@audited
 def capabilities() -> dict:
     """Report configured GoThere providers and operations."""
     return {"providers":["databus","busbuzz"], "operations":list(service.routes)+["find_stops","scheduled_arrivals","when_to_leave","route_provider_status"] + (["plan_journey"] if os.getenv("FREEBUS_BASE_URL") else []),
@@ -65,11 +70,13 @@ def capabilities() -> dict:
             "unavailable":["autoto","live_arrivals"] + ([] if os.getenv("FREEBUS_BASE_URL") else ["plan_journey"])}
 
 @mcp.tool(annotations=ToolAnnotations(readOnlyHint=True))
+@audited
 def dataset_schema(endpoint: str) -> dict:
     """Inspect a supported dataset."""
     return service.query("dataset_schema", {"endpoint":endpoint})
 
 @mcp.tool(annotations=ToolAnnotations(readOnlyHint=True))
+@audited
 def dataset_query(endpoint: str, filters: dict[str,str], limit: int=100, offset: int=0) -> dict:
     """Query a supported dataset with explicit provenance."""
     result = service.query("dataset_query", {"endpoint":endpoint,"filters":filters,"limit":limit,"offset":offset})
@@ -100,11 +107,13 @@ async def busbuzz_call(tool, args):
                             "result":result.model_dump(mode="json")}
 
 @mcp.tool(annotations=ToolAnnotations(readOnlyHint=True))
+@audited
 async def find_stops(query: str | None=None, lat: float | None=None, lon: float | None=None, radiusMeters: int | None=None) -> dict:
     """Find public transit stops using BusBuzz."""
     return await busbuzz_call("find_stops",locals())
 
 @mcp.tool(annotations=ToolAnnotations(readOnlyHint=True))
+@audited
 async def scheduled_arrivals(stopCode: str, line: str | None=None, directionId: str | None=None, toStopCode: str | None=None, from_time: str | None=None, arriveBy: str | None=None) -> dict:
     """Scheduled departures only, not live predictions."""
     args = locals().copy()
@@ -112,21 +121,25 @@ async def scheduled_arrivals(stopCode: str, line: str | None=None, directionId: 
     return await busbuzz_call("get_next_arrivals",args)
 
 @mcp.tool(annotations=ToolAnnotations(readOnlyHint=True))
+@audited
 async def when_to_leave(stopCode: str, line: str, walkingMinutes: int, directionId: str | None=None, marginMinutes: int | None=None) -> dict:
     """Calculate departure from home based on scheduled bus times."""
     return await busbuzz_call("when_to_leave",locals())
 
 @mcp.tool(annotations=ToolAnnotations(readOnlyHint=True))
+@audited
 def live_vehicle_positions(line_ref: str, mode: str="compare") -> dict:
     """Fresh reported bus GPS by MOT line_ref (not public line number); fallback, compare or merge providers. No stop ETA. Per-provider latency, freshness, coverage and same-time agreement; accuracy requires ground truth."""
     return live_gateway.query(line_ref, mode)
 
 @mcp.tool(annotations=ToolAnnotations(readOnlyHint=True))
+@audited
 def route_provider_status() -> dict:
     """Check live readiness, feed version and realtime health of the configured FreeBus engine."""
     return route_gateway.status()
 
 @mcp.tool(annotations=ToolAnnotations(readOnlyHint=True))
+@audited
 def plan_journey(origin: str, destination: str, depart_after: str | None=None, arrive_by: str | None=None, max_walk_meters: int=1000, max_transfers: int=4, results: int=3, modes: str | None=None) -> dict:
     """Door-to-door public transit itinerary. Coordinates lat,lon or stop:<GTFS ID>; exactly one ISO time anchor or neither. Modes GTFS codes, e.g. 2,3 (rail,bus). Walking may be estimated. Never infer live arrivals from schedule; check status and leg annotations."""
     return route_gateway.plan(origin,destination,depart_after,arrive_by,max_walk_meters,max_transfers,results,modes)
@@ -134,11 +147,11 @@ def plan_journey(origin: str, destination: str, depart_after: str | None=None, a
 
 from google_routes import compute_routes as google_compute_routes
 google_lock = threading.Lock()
-google_last = 0.0
 
 @mcp.tool(annotations=ToolAnnotations(readOnlyHint=True))
+@audited
 def google_plan_journey(origin_lat: float, origin_lon: float, destination_lat: float, destination_lon: float, mode: str="TRANSIT", departure_time: str | None=None) -> dict:
-    """Google route estimates, not verified live vehicle positions. Rate limited pilot."""
+    """Google route estimates, not verified live vehicle positions. Monthly quota of 1000 requests."""
     dsn = os.getenv("DATABASE_URL")
     if not dsn:
         raise RuntimeError("Google quota storage not configured")
