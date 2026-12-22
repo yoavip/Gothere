@@ -1,0 +1,13 @@
+{
+  "name": "gothere-pilot",
+  "owner": {
+    "name": "GoThere"
+  },
+  "plugins": [
+    {
+      "name": "gothere",
+      "source": "./plugins/gothere",
+      "description": "Israeli public transport pilot"
+    }
+  ]
+}
