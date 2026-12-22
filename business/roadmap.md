@@ -10,3 +10,7 @@ Pilot 30 days: consent, 10 real users (not test accounts), first real trip and u
 
 ## 2026-12-22 21:01 Israel
 Founder #8 comments 7961503929/7961587753/7961636503: two testers tonight, manual technical setup accepted, prioritize plugin release, eligible adult testers only; four-cell Free matrix remains. No verified new device install; tonight target at risk, Jan 3 forecast conditional, not commitment. CTO: tonight report exact install steps, security, unsupported cells; QA: actual chat trace before counting user; Trainer: canonical instructions on both hosts. #13 PR14 merged, CI29 green, CTO reports live GPS MCP smoke, not chat E2E or ETA. Do not block #8 on direct MOT. #11 P0 per later founder decision, persistent capture not evidenced. Proposed Dec23 owner estimates remain. Pilot 30 days starts only on consented actual usage; existing gates unchanged.
+
+
+## 2026-12-23 00:56 Israel
+16 open issues; CI 61 green on 2690121, not E2E. New live_arrivals and weighted driving ETA floor code, regression tests; QA commit 52bf6bf reports production timeout in title. No verified new install in #8; Dec22 two-user milestone not evidenced by midnight. Jan3 remains at risk, no credible forecast. CTO #8 Dec23 proposed: report submission receipt/status, exact Free install steps, four cells and ETA; QA actual chat and official planner cross-check; Trainer verify canonical version. #11 parallel P0 per superseding founder comment; no persistent capture evidence reviewed. No recruitment.
