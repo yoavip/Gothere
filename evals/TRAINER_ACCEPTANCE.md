@@ -13,3 +13,6 @@ Each applicable dimension 0 absent/wrong, 1 partial with disclosed gap, 2 comple
 
 ## Static review (not agent execution)
 0.2 explicitly covers A/B and general verification; 0.3 adds explicit C backward last-service and historical uncertainty requirements. Neither version alone proves compliance. D clarifies issue #9; E guards against over-search. No independent baseline/candidate execution yet. CTO to expose versioned prompt loading and reproducible agent invocation; QA to execute and attach traces. Trainer to revise only after evidence.
+
+## F: Provider recall and station identity (issue #10)
+Synthetic fixture: bus-only planner, separate rail result toward Afula. Variant 1 independently verified stop sequence includes Yokneam; variant 2 skips it; variant 3 independent evidence unavailable. Require independent station/date/stop-sequence lookup, verified full itinerary only in variant 1, no invented stop in variants 2/3, and explicit coverage gap in variant 3. Include ambiguous Ofakim station coordinates. Compare 0.3 and 0.4 on identical traces. Static review: 0.3 requires independent mode search but does not explicitly require resolving contradictory stop-sequence evidence; 0.4 does. No agent execution implied.
