@@ -139,18 +139,13 @@ google_last = 0.0
 @mcp.tool(annotations=ToolAnnotations(readOnlyHint=True))
 def google_plan_journey(origin_lat: float, origin_lon: float, destination_lat: float, destination_lon: float, mode: str="TRANSIT", departure_time: str | None=None) -> dict:
     """Google route estimates, not verified live vehicle positions. Rate limited pilot."""
-    global google_last
-    quota_path = os.getenv("GOOGLE_QUOTA_DB")
-    if quota_path:
-        from google_quota import reserve
-        with google_lock:
-            usage = reserve(quota_path)
-            return {**google_compute_routes(origin_lat, origin_lon, destination_lat, destination_lon, mode, departure_time), "quota": usage}
-    # Preserve existing pilot until durable quota storage is provisioned.
+    dsn = os.getenv("DATABASE_URL")
+    if not dsn:
+        raise RuntimeError("Google quota storage not configured")
+    from google_quota import reserve
     with google_lock:
-        if time.monotonic()-google_last < 10:
-            raise RuntimeError("Google pilot rate limit; retry later")
-        google_last = time.monotonic()
-        return google_compute_routes(origin_lat, origin_lon, destination_lat, destination_lon, mode, departure_time)
+        usage = reserve(dsn)
+        return {**google_compute_routes(origin_lat, origin_lon, destination_lat, destination_lon, mode, departure_time), "quota": usage}
+
 
 if __name__=='__main__': mcp.run(transport='streamable-http')
