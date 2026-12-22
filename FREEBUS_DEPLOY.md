@@ -89,10 +89,19 @@ unset GOOGLE_MAPS_DEMO_KEY
 
 The script sends a single Routes API TRANSIT POST, requests alternatives and
 reports response count/latency. It never saves Google route content or echoes
-the key. Google Routes is not registered as a production MCP provider.
+the key. This manual demo script is not registered as an MCP provider. The separate quota-guarded adapter is described below.
 Before commercial deployment, verify applicable licensing, billing,
 attribution and data usage restrictions, obtain explicit approval, and
 separately design a compliant adapter and usage-budget guard.
 
 Sources: upstream FreeBus repository at the pinned version; Israel MOT
 GTFS feed; Google Maps Platform Demo Key / Routes API documentation.
+
+## Existing billing-enabled Google adapter and unified pilot
+
+The manual demo described above remains private and is not used by MCP.
+A separate server-side Google Routes adapter uses the existing configured
+API key and persistent monthly quota. See [GOOGLE_ROUTING.md](GOOGLE_ROUTING.md)
+for the explicit provider interface, controlled automatic selection, and
+deployment verification. This is not authorization to increase the quota
+or enable automatic paid calls.
