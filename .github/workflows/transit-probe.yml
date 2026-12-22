@@ -1,0 +1,45 @@
+name: Transit probe
+on:
+  workflow_dispatch:
+    inputs:
+      stop:
+        default: '52395'
+      line:
+        default: '959'
+  push:
+    paths:
+      - '.github/workflows/transit-probe.yml'
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GOTHERE_MCP_URL: ${{ secrets.GOTHERE_MCP_URL || vars.GOTHERE_MCP_URL }}
+      AUTOTO_MCP_URL: ${{ secrets.AUTOTO_MCP_URL || vars.AUTOTO_MCP_URL }}
+      GOTHERE_TOKEN: ${{ secrets.GOTHERE_TOKEN }}
+      AUTOTO_TOKEN: ${{ secrets.AUTOTO_TOKEN }}
+      STOP: ${{ inputs.stop || '52395' }}
+      LINE: ${{ inputs.line || '959' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install 'mcp>=1.12,<2'
+      - run: python -m py_compile tools/transit_probe.py
+      - name: Run probe
+        run: |
+          args=()
+          if [[ "$STOP" == 52395 && "$LINE" == 959 ]]; then
+            args+=(--line-ref 15826 --line-ref 36699)
+          fi
+          python tools/transit_probe.py "$STOP" "$LINE" "${args[@]}"
+          python -c 'import json,glob; d=json.load(open(glob.glob("reports/*.json")[0])); assert all(any(r.get("provider")==p and r.get("status")=="ok" for r in d["calls"]) for p in ("GOTHERE","AUTOTO")), "Provider missing or failed"; assert any(r.get("tool")=="live_arrivals" and r.get("status")=="ok" for r in d["calls"]), "live_arrivals failed"'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: transit-probe-report
+          path: reports/*.json
+          retention-days: 7
