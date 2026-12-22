@@ -6,14 +6,19 @@ from pathlib import Path
 from contextlib import AsyncExitStack
 
 async def main(a):
-    from mcp import ClientSession
-    from mcp.client.streamable_http import streamablehttp_client
     now=datetime.now(timezone.utc)
     report={'stop':a.stop,'line':a.line,'started_at':now.isoformat(),'calls':[]}
+    try:
+        from mcp import ClientSession
+        from mcp.client.streamable_http import streamablehttp_client
+    except ImportError:
+        raise SystemExit('Install dependencies: python -m pip install -r requirements.txt')
     async with AsyncExitStack() as stack:
         sessions={}
+        discovered={}
+        report['tools_list']={}
         for name in ('GOTHERE','AUTOTO'):
-            url=os.getenv(name+'_MCP_URL')
+            url=getattr(a,name.lower()+'_url') or os.getenv(name+'_MCP_URL')
             if not url:
                 report['calls'].append({'provider':name,'status':'not_configured'})
                 continue
@@ -23,6 +28,15 @@ async def main(a):
                 streams=await stack.enter_async_context(streamablehttp_client(url,headers=headers))
                 s=await stack.enter_async_context(ClientSession(*streams[:2]))
                 await asyncio.wait_for(s.initialize(),90)
+                names=set()
+                cursor=None
+                while True:
+                    listing=await asyncio.wait_for(s.list_tools(cursor=cursor),90)
+                    names.update(t.name for t in listing.tools)
+                    cursor=listing.nextCursor
+                    if not cursor: break
+                discovered[name]=names
+                report['tools_list'][name]=sorted(names)
                 sessions[name]=s
             except Exception as e:
                 report['calls'].append({'provider':name,'status':'error','error':str(e)})
@@ -31,6 +45,9 @@ async def main(a):
             row={'provider':provider,'tool':tool,'args':args,'requested_at':datetime.now(timezone.utc).isoformat()}
             try:
                 if provider not in sessions: raise RuntimeError('server unavailable')
+                if tool not in discovered[provider]:
+                    row['status']='not_exposed'
+                    return None
                 r=await asyncio.wait_for(sessions[provider].call_tool(tool,args),90)
                 row['raw']=r.model_dump(mode='json')
                 row['status']='error' if r.isError else 'ok'
@@ -45,20 +62,32 @@ async def main(a):
             finally:
                 row['elapsed_ms']=round((time.monotonic()-t)*1000)
                 report['calls'].append(row)
-        sched,stop,*_=await asyncio.gather(
+        sched,autoto,*_=await asyncio.gather(
             call('GOTHERE','scheduled_arrivals',{'stopCode':a.stop,'line':a.line,'from_time':now.isoformat()}),
-            call('AUTOTO','get_stop',{'stopCode':a.stop}),
             call('AUTOTO','get_stop_arrivals',{'stopCode':a.stop}),
             call('GOTHERE','capabilities',{}),
             call('GOTHERE','route_provider_status',{}))
         refs=set()
         if isinstance(sched,dict):
-            for d in sched.get('result',{}).get('structuredContent',{}).get('departures',[]):
+            payload=sched.get('result',{}).get('structuredContent',{}) or {}
+            for d in payload.get('departures',[])+payload.get('directions',[]):
                 if d.get('routeId'): refs.add(str(d['routeId']))
-        if a.line_ref: refs={a.line_ref}
-        tasks=[call('GOTHERE','live_arrivals',{'stopCode':a.stop,'line':a.line})]
+        if isinstance(autoto,dict):
+            refs.update(str(d['lineRef']) for d in autoto.get('lines',[]) if str(d.get('lineName'))==a.line and d.get('lineRef'))
+        if a.line_ref: refs=set(a.line_ref)
+        tasks=[]
+        directions={str(d['routeId']):d['directionId'] for d in (payload.get('directions',[])+payload.get('departures',[]) if isinstance(sched,dict) else []) if d.get('routeId') and d.get('directionId')}
+        coords={}
+        if a.origin and a.destination:
+            coords=dict(zip(('origin_lat','origin_lon','destination_lat','destination_lon'),map(float,(a.origin+','+a.destination).split(','))))
+        for direction in sorted(set(directions.values())) or [None]:
+            args={'stopCode':a.stop,'line':a.line,**coords}
+            if direction: args['directionId']=direction
+            tasks.append(call('GOTHERE','live_arrivals',args))
+            if direction: tasks.append(call('GOTHERE','scheduled_arrivals',{'stopCode':a.stop,'line':a.line,'directionId':direction,'from_time':now.isoformat()}))
         for ref in sorted(refs):
             tasks.extend([
+                call('AUTOTO','get_stop_arrivals',{'stopCode':a.stop,'lineRef':ref}),
                 call('GOTHERE','live_vehicle_positions',{'line_ref':ref,'mode':'compare'}),
                 call('GOTHERE','stride_query',{'endpoint':'gtfs_ride_stops','filters':{'arrival_time_from':now.isoformat(),'arrival_time_to':(now+timedelta(hours=a.hours)).isoformat(),'gtfs_stop__code':a.stop,'gtfs_route__line_refs':ref},'limit':100})])
         if a.origin and a.destination:
@@ -80,7 +109,8 @@ async def main(a):
 
 if __name__=='__main__':
     p=argparse.ArgumentParser()
-    p.add_argument('stop'); p.add_argument('line'); p.add_argument('--line-ref')
+    p.add_argument('stop'); p.add_argument('line'); p.add_argument('--line-ref',action='append')
+    p.add_argument('--gothere-url'); p.add_argument('--autoto-url')
     p.add_argument('--origin'); p.add_argument('--destination')
     p.add_argument('--hours',type=float,default=4); p.add_argument('--output',default='reports')
     p.add_argument('--ravpass')
