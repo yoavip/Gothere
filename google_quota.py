@@ -1,23 +1,25 @@
-"""Monthly quota using a SQLite database on a persistent mounted volume."""
-import sqlite3
+"""Persistent shared monthly quota; fail closed on database errors."""
+import psycopg
 from datetime import datetime
 from zoneinfo import ZoneInfo
-from pathlib import Path
 
 LIMIT = 1000
 
-def reserve(path, now=None):
-    if not Path(path).is_absolute() or not Path(path).parent.is_dir():
-        raise RuntimeError("Persistent quota storage unavailable")
+def reserve(dsn, now=None):
     month = (now or datetime.now(ZoneInfo("Asia/Jerusalem"))).astimezone(ZoneInfo("Asia/Jerusalem")).strftime("%Y-%m")
-    with sqlite3.connect(path, timeout=10, isolation_level=None) as db:
-        db.execute("CREATE TABLE IF NOT EXISTS quota (month TEXT PRIMARY KEY, used INTEGER NOT NULL)")
-        db.execute("BEGIN IMMEDIATE")
-        db.execute("INSERT OR IGNORE INTO quota VALUES (?,0)", (month,))
-        changed = db.execute("UPDATE quota SET used=used+1 WHERE month=? AND used<?", (month,LIMIT)).rowcount
-        if not changed:
-            db.rollback()
-            raise RuntimeError("Google monthly quota exhausted")
-        used = db.execute("SELECT used FROM quota WHERE month=?", (month,)).fetchone()[0]
-        db.commit()
-        return {"month":month,"used":used,"remaining":LIMIT-used}
+    try:
+        with psycopg.connect(dsn, connect_timeout=10, sslmode="require") as db:
+            with db.cursor() as cur:
+                cur.execute("SET LOCAL statement_timeout = '10s'")
+                cur.execute("SELECT pg_advisory_xact_lock(718181)")
+                cur.execute("CREATE SCHEMA IF NOT EXISTS gothere_private")
+                cur.execute("REVOKE ALL ON SCHEMA gothere_private FROM PUBLIC")
+                cur.execute("CREATE TABLE IF NOT EXISTS gothere_private.google_quota (month TEXT PRIMARY KEY, used INTEGER NOT NULL CHECK (used BETWEEN 0 AND 1000))")
+                cur.execute("INSERT INTO gothere_private.google_quota AS q (month,used) VALUES (%s,1) ON CONFLICT (month) DO UPDATE SET used=q.used+1 WHERE q.used<%s RETURNING used", (month,LIMIT))
+                row = cur.fetchone()
+                if row is None:
+                    raise RuntimeError("Google monthly quota exhausted")
+                used = row[0]
+    except psycopg.Error:
+        raise RuntimeError("Google quota storage unavailable") from None
+    return {"month":month,"used":used,"remaining":LIMIT-used}
