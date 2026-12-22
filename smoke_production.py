@@ -10,7 +10,7 @@ async def probe():
         async with ClientSession(read, write) as session:
             await session.initialize()
             names = {t.name for t in (await session.list_tools()).tools}
-            required = {"stride_schema", "stride_query", "capabilities", "dataset_schema", "dataset_query"}
+            required = {"stride_schema", "stride_query", "capabilities", "dataset_schema", "dataset_query", "live_vehicle_positions"}
             if not required <= names:
                 raise RuntimeError(f"Missing deployed tools: {required-names}")
             for name, args in [("capabilities", {}), ("dataset_schema", {"endpoint":"gtfs_stops"})]:
