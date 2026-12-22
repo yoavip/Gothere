@@ -47,6 +47,8 @@ def delay_statistics(planned_actual_pairs:list[tuple[str,str]])->dict:
 
 # Unified gateway, preserving existing MCP tool names.
 from gateway import Gateway, TransitService
+from live_gateway import LiveGateway
+live_gateway = LiveGateway()
 from databus_adapter import Databus
 service = TransitService(Gateway({"databus": Databus(get)}), {
     "dataset_schema": ("databus", "schema"),
@@ -57,6 +59,7 @@ service = TransitService(Gateway({"databus": Databus(get)}), {
 def capabilities() -> dict:
     """Report configured GoThere providers and operations."""
     return {"providers":["databus","busbuzz"], "operations":list(service.routes)+["find_stops","scheduled_arrivals","when_to_leave"],
+            "live_position_providers":list(live_gateway.adapters), "live_position_modes":["fallback","compare","merge"],
             "unavailable":["autoto","plan_journey","live_arrivals"]}
 
 @mcp.tool(annotations=ToolAnnotations(readOnlyHint=True))
@@ -110,5 +113,10 @@ async def scheduled_arrivals(stopCode: str, line: str | None=None, directionId: 
 async def when_to_leave(stopCode: str, line: str, walkingMinutes: int, directionId: str | None=None, marginMinutes: int | None=None) -> dict:
     """Calculate departure from home based on scheduled bus times."""
     return await busbuzz_call("when_to_leave",locals())
+
+@mcp.tool(annotations=ToolAnnotations(readOnlyHint=True))
+def live_vehicle_positions(line_ref: str, mode: str="compare") -> dict:
+    """Fresh reported bus GPS by MOT line_ref (not public line number); fallback, compare or merge providers. No stop ETA. Per-provider latency, freshness, coverage and same-time agreement; accuracy requires ground truth."""
+    return live_gateway.query(line_ref, mode)
 
 if __name__=='__main__': mcp.run(transport='streamable-http')
