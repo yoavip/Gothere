@@ -48,6 +48,7 @@ def delay_statistics(planned_actual_pairs:list[tuple[str,str]])->dict:
 # Unified gateway, preserving existing MCP tool names.
 from gateway import Gateway, TransitService
 from live_gateway import LiveGateway
+import route_gateway
 live_gateway = LiveGateway()
 from databus_adapter import Databus
 service = TransitService(Gateway({"databus": Databus(get)}), {
@@ -58,9 +59,10 @@ service = TransitService(Gateway({"databus": Databus(get)}), {
 @mcp.tool(annotations=ToolAnnotations(readOnlyHint=True))
 def capabilities() -> dict:
     """Report configured GoThere providers and operations."""
-    return {"providers":["databus","busbuzz"], "operations":list(service.routes)+["find_stops","scheduled_arrivals","when_to_leave"],
+    return {"providers":["databus","busbuzz"], "operations":list(service.routes)+["find_stops","scheduled_arrivals","when_to_leave","route_provider_status"] + (["plan_journey"] if os.getenv("FREEBUS_BASE_URL") else []),
             "live_position_providers":list(live_gateway.adapters), "live_position_modes":["fallback","compare","merge"],
-            "unavailable":["autoto","plan_journey","live_arrivals"]}
+            "route_planner": {"provider":"freebus","configured":bool(os.getenv("FREEBUS_BASE_URL")), "google_routes":"private_trial_only"},
+            "unavailable":["autoto","live_arrivals"] + ([] if os.getenv("FREEBUS_BASE_URL") else ["plan_journey"])}
 
 @mcp.tool(annotations=ToolAnnotations(readOnlyHint=True))
 def dataset_schema(endpoint: str) -> dict:
@@ -118,5 +120,15 @@ async def when_to_leave(stopCode: str, line: str, walkingMinutes: int, direction
 def live_vehicle_positions(line_ref: str, mode: str="compare") -> dict:
     """Fresh reported bus GPS by MOT line_ref (not public line number); fallback, compare or merge providers. No stop ETA. Per-provider latency, freshness, coverage and same-time agreement; accuracy requires ground truth."""
     return live_gateway.query(line_ref, mode)
+
+@mcp.tool(annotations=ToolAnnotations(readOnlyHint=True))
+def route_provider_status() -> dict:
+    """Check live readiness, feed version and realtime health of the configured FreeBus engine."""
+    return route_gateway.status()
+
+@mcp.tool(annotations=ToolAnnotations(readOnlyHint=True))
+def plan_journey(origin: str, destination: str, depart_after: str | None=None, arrive_by: str | None=None, max_walk_meters: int=1000, max_transfers: int=4, results: int=3, modes: str | None=None) -> dict:
+    """Door-to-door public transit itinerary. Coordinates lat,lon or stop:<GTFS ID>; exactly one ISO time anchor or neither. Modes GTFS codes, e.g. 2,3 (rail,bus). Walking may be estimated. Never infer live arrivals from schedule; check status and leg annotations."""
+    return route_gateway.plan(origin,destination,depart_after,arrive_by,max_walk_meters,max_transfers,results,modes)
 
 if __name__=='__main__': mcp.run(transport='streamable-http')
