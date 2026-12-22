@@ -131,4 +131,19 @@ def plan_journey(origin: str, destination: str, depart_after: str | None=None, a
     """Door-to-door public transit itinerary. Coordinates lat,lon or stop:<GTFS ID>; exactly one ISO time anchor or neither. Modes GTFS codes, e.g. 2,3 (rail,bus). Walking may be estimated. Never infer live arrivals from schedule; check status and leg annotations."""
     return route_gateway.plan(origin,destination,depart_after,arrive_by,max_walk_meters,max_transfers,results,modes)
 
+
+from google_routes import compute_routes as google_compute_routes
+google_lock = threading.Lock()
+google_last = 0.0
+
+@mcp.tool(annotations=ToolAnnotations(readOnlyHint=True))
+def google_plan_journey(origin_lat: float, origin_lon: float, destination_lat: float, destination_lon: float, mode: str="TRANSIT", departure_time: str | None=None) -> dict:
+    """Google route estimates, not verified live vehicle positions. Rate limited pilot."""
+    global google_last
+    with google_lock:
+        if time.monotonic()-google_last < 10:
+            raise RuntimeError("Google pilot rate limit; retry later")
+        google_last = time.monotonic()
+        return google_compute_routes(origin_lat, origin_lon, destination_lat, destination_lon, mode, departure_time)
+
 if __name__=='__main__': mcp.run(transport='streamable-http')
