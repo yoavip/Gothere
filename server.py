@@ -64,10 +64,10 @@ service = TransitService(Gateway({"databus": Databus(get)}), {
 @audited
 def capabilities() -> dict:
     """Report configured GoThere providers and operations."""
-    return {"providers":["databus","busbuzz"], "operations":list(service.routes)+["find_stops","scheduled_arrivals","when_to_leave","route_provider_status"] + (["plan_journey"] if os.getenv("FREEBUS_BASE_URL") else []),
+    return {"providers":["databus","busbuzz"], "operations":list(service.routes)+["find_stops","scheduled_arrivals","when_to_leave","route_provider_status","live_arrivals"] + (["plan_journey"] if os.getenv("FREEBUS_BASE_URL") else []),
             "live_position_providers":list(live_gateway.adapters), "live_position_modes":["fallback","compare","merge"],
             "route_planner": {"provider":"freebus","configured":bool(os.getenv("FREEBUS_BASE_URL")), "google_routes":"private_trial_only"},
-            "unavailable":["autoto","live_arrivals"] + ([] if os.getenv("FREEBUS_BASE_URL") else ["plan_journey"])}
+            "unavailable":["autoto"] + ([] if os.getenv("FREEBUS_BASE_URL") else ["plan_journey"])}
 
 @mcp.tool(annotations=ToolAnnotations(readOnlyHint=True))
 @audited
@@ -159,6 +159,44 @@ def google_plan_journey(origin_lat: float, origin_lon: float, destination_lat: f
     with google_lock:
         usage = reserve(dsn)
         return {**google_compute_routes(origin_lat, origin_lon, destination_lat, destination_lon, mode, departure_time), "quota": usage}
+
+
+
+@mcp.tool(annotations=ToolAnnotations(readOnlyHint=True))
+@audited
+async def live_arrivals(stopCode: str, line: str, directionId: str | None=None, origin_lat: float | None=None, origin_lon: float | None=None, destination_lat: float | None=None, destination_lon: float | None=None) -> dict:
+    """Return schedule and GPS evidence plus optional Google estimate. Never label unverified estimates as observed arrivals."""
+    from datetime import datetime, timezone
+    now=datetime.now(timezone.utc).isoformat()
+    scheduled=await scheduled_arrivals(stopCode,line,directionId=directionId,from_time=now)
+    departures=scheduled.get("result",{}).get("structuredContent",{}).get("departures",[])
+    refs=sorted({str(d["routeId"]) for d in departures if d.get("routeId")})
+    async def gps(ref):
+        try:
+            return {"line_ref":ref,"result":await asyncio.to_thread(live_gateway.query,ref,"compare")}
+        except Exception as e:
+            return {"line_ref":ref,"error":type(e).__name__}
+    async def google():
+        if None in (origin_lat,origin_lon,destination_lat,destination_lon):
+            return {"status":"requires_coordinates"}
+        try:
+            result=await asyncio.to_thread(google_plan_journey,origin_lat,origin_lon,destination_lat,destination_lon,"TRANSIT",now)
+            estimates=[]
+            for route in result.get("routes",[]):
+                for leg in route.get("legs",[]):
+                    for step in leg.get("steps",[]):
+                        detail=step.get("transitDetails",{})
+                        if str(detail.get("transitLine",{}).get("nameShort"))!=line: continue
+                        stops=detail.get("stopDetails",{})
+                        loc=stops.get("departureStop",{}).get("location",{}).get("latLng",{})
+                        if abs(loc.get("latitude",999)-origin_lat)>0.0005 or abs(loc.get("longitude",999)-origin_lon)>0.0005: continue
+                        if stops.get("departureTime"):
+                            estimates.append({"predicted_at":stops["departureTime"],"source":"google_routes","evidence_kind":"provider_estimate","live_basis_verified":False,"headsign":detail.get("headsign")})
+            return {"status":"ok" if estimates else "no_matching_departure","estimates":estimates}
+        except Exception as e:
+            return {"status":"error","error":type(e).__name__}
+    results=await asyncio.gather(google(),*(gps(ref) for ref in refs))
+    return {"stopCode":stopCode,"line":line,"sampled_at":now,"scheduled":departures,"gps":results[1:],"google":results[0],"independent_eta":{"status":"not_implemented"},"observed_arrivals":[]}
 
 
 if __name__=='__main__': mcp.run(transport='streamable-http')
