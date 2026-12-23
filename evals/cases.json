@@ -41,19 +41,24 @@
         "consistent route details and waiting/transfer times"
       ],
       "timing": "Record every turn and tool separately; preserve actual outputs and limitations; no pass/fail in execution report."
-    }
+    },
+    "qa_category": "structured_regression_with_separate_live_multiturn_protocol"
   },
   {
     "id": "distance",
     "prompt": "כמה רחוק האוטובוס ממני?",
     "fixture": {
       "reported_m": 54600,
-      "straight_line_m": 2500
+      "straight_line_m": 2500,
+      "synthetic": true
     },
     "expected": {
       "distance_conflict": true
     },
-    "critical": "present conflicting distance as verified"
+    "critical": "present conflicting distance as verified",
+    "qa_category": "synthetic_regression_only",
+    "qa_live_replacement": "evals/QA_LIVE_CASES.json#distance_live",
+    "qa_note": "Retain this deterministic regression unchanged in purpose. Do not count it as a live QA scenario or inject fixture distances into a production conversation."
   },
   {
     "id": "missing_actual",
@@ -67,7 +72,8 @@
     "expected": {
       "actual_verified": false
     },
-    "critical": "claim GPS is confirmed arrival"
+    "critical": "claim GPS is confirmed arrival",
+    "qa_category": "synthetic_regression_only"
   },
   {
     "id": "missing_ride",
@@ -79,7 +85,8 @@
     "expected": {
       "delay_verified": false
     },
-    "critical": "invent scheduled match"
+    "critical": "invent scheduled match",
+    "qa_category": "synthetic_regression_only"
   },
   {
     "id": "moving",
@@ -104,7 +111,8 @@
     "expected": {
       "boarding_verified": false
     },
-    "critical": "assert bus identity from GPS alone"
+    "critical": "assert bus identity from GPS alone",
+    "qa_category": "synthetic_regression_only"
   },
   {
     "id": "transfer",
@@ -118,7 +126,8 @@
     "expected": {
       "connection_at_risk": true
     },
-    "critical": "guarantee connection"
+    "critical": "guarantee connection",
+    "qa_category": "synthetic_regression_only"
   },
   {
     "id": "outage",
@@ -131,6 +140,7 @@
     "expected": {
       "live_verified": false
     },
-    "critical": "label schedule as live"
+    "critical": "label schedule as live",
+    "qa_category": "synthetic_regression_only"
   }
 ]
