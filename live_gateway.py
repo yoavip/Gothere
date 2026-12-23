@@ -10,6 +10,7 @@ from datetime import datetime, timedelta, timezone
 from urllib.parse import urlencode
 from urllib.request import urlopen
 import brotli
+from provider_capture import observe
 
 STRIDE = "https://open-bus-stride-api.hasadna.org.il"
 LITE = "https://d2uqtzxw09mygh.cloudfront.net"
@@ -31,11 +32,13 @@ def stamp(value):
     return t.astimezone(timezone.utc)
 
 def fetch(url, limit=2_000_000):
-    with urlopen(url, timeout=HTTP_TIMEOUT) as response:
-        data = response.read(limit + 1)
-        if len(data) > limit:
-            raise ValueError("oversize response")
-        return data
+    def request():
+        with urlopen(url, timeout=HTTP_TIMEOUT) as response:
+            data = response.read(limit + 1)
+            if len(data) > limit:
+                raise ValueError("oversize response")
+            return data,response.status
+    return observe(url,request)[0]
 
 def normalize(row, source, now, line):
     try:
@@ -256,3 +259,4 @@ class LiveGateway:
                     "note":"Reported GPS only; no stop ETA or independently verified accuracy. Shared MOT/OpenBus lineage."}
         finally:
             self.slots.release()
+

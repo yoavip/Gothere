@@ -1,5 +1,6 @@
 import os, time, threading
 from operation_log import audited
+from provider_capture import observe, status as capture_status
 from urllib.request import urlopen
 from urllib.parse import urlencode
 import json
@@ -15,10 +16,13 @@ def get(path,params=None):
     with lock:
         time.sleep(max(0,1-(time.monotonic()-last)))
         last=time.monotonic()
-        with urlopen(BASE+path+'?'+urlencode(params or {}),timeout=25) as r:
-            raw=r.read(2_000_001)
-            if len(raw)>2_000_000: raise ValueError('Response too large; narrow filters')
-            return json.loads(raw)
+        url=BASE+path+'?'+urlencode(params or {})
+        def request():
+            with urlopen(url,timeout=25) as r:
+                raw=r.read(2_000_001)
+                if len(raw)>2_000_000: raise ValueError('Response too large; narrow filters')
+                return raw,r.status
+        return json.loads(observe(url,request)[0])
 @mcp.tool(annotations=ToolAnnotations(readOnlyHint=True))
 @audited
 def stride_schema(endpoint:str)->dict:
@@ -97,7 +101,7 @@ def capabilities() -> dict:
     (operations if routing["google_configuration"]["configured"] else unavailable).append("google_plan_journey")
     return {"deployment": deployment_identity(), "providers":["databus","busbuzz"] + routing["providers"], "operations":operations + ["server_info"],
             "live_position_providers":list(live_gateway.adapters), "live_position_modes":["fallback","compare","merge"],
-            "route_planner":routing, "unavailable":unavailable}
+            "route_planner":routing, "unavailable":unavailable, "provider_capture":capture_status()}
 
 @mcp.tool(annotations=ToolAnnotations(readOnlyHint=True))
 @audited
@@ -365,3 +369,4 @@ async def public_yalla_landing(request):
         '</body></html>', headers={"Cache-Control": "public, max-age=60"})
 
 if __name__=='__main__': mcp.run(transport='streamable-http')
+
