@@ -1,0 +1,42 @@
+import datetime as dt
+import pathlib
+import tempfile
+import unittest
+from eta_recorder import Journal, bracket, estimate, match_trip, eligible, project, stamp
+
+def row(i,lat,lon,t):
+    return {'id':i,'stop_sequence':i,'gtfs_stop__lat':lat,'gtfs_stop__lon':lon,
+            'arrival_time':t,'departure_time':t,'gtfs_ride_id':12,
+            'gtfs_ride__start_time':'2026-12-22T22:00:00+00:00',
+            'gtfs_route__operator_ref':3,'gtfs_route__line_ref':123,
+            'gtfs_ride__journey_ref':'GTFS-12','gtfs_route__date':'2026-12-23'}
+S=[row(0,32,35,'2026-12-22T22:00:00+00:00'),
+   row(1,32.02,35,'2026-12-22T22:20:00+00:00'),
+   row(2,32.04,35,'2026-12-22T22:40:00+00:00'),
+   row(3,32.06,35,'2026-12-22T23:00:00+00:00')]
+G={'lat':32.03,'lon':35.,'recorded_at':'2026-12-22T22:35:00+00:00','line_ref':'123','operator_ref':'3','journey_ref':'SIRI-12','scheduled_start':'2026-12-22T22:00:00+00:00'}
+class Tests(unittest.TestCase):
+    def test_match(self):
+        self.assertIs(match_trip(G,[S[2]]),S[2]);self.assertIsNone(match_trip(G,[S[2],dict(S[2],gtfs_ride_id=13)]))
+    def test_eligible(self):
+        self.assertTrue(eligible(S[2]));self.assertFalse(eligible(S[1]))
+    def test_eta(self):
+        f=estimate(G,S,S[2],stamp('2026-12-22T22:36:00+00:00'))
+        self.assertEqual(f['status'],'ok');self.assertAlmostEqual((stamp(f['eta'])-stamp('2026-12-22T22:45:00+00:00')).total_seconds(),0,places=2)
+        self.assertAlmostEqual(f['schedule_delay_seconds'],300)
+        f=estimate(G,S,S[2],stamp('2026-12-22T22:36:00+00:00'),True)
+        self.assertIsNone(f['official_arrival']);self.assertIsNone(f['schedule_delay_seconds'])
+    def test_projection(self):
+        self.assertIsNone(project((31.5,35),S)[0])
+    def test_bracket(self):
+        before={'recorded_epoch':100,'progress':1.8,'target_progress':2,'cross_track_m':10,'distance_to_stop_m':500}
+        after=dict(before,recorded_epoch=160,progress=2.2)
+        self.assertEqual(bracket(before,after)['uncertainty_seconds'],60)
+        self.assertIsNone(bracket(before,dict(after,recorded_epoch=300)))
+        self.assertIsNone(bracket(before,dict(after,progress=1.5)))
+    def test_journal_resume(self):
+        with tempfile.TemporaryDirectory() as d:
+            path=pathlib.Path(d)/'events.sqlite'
+            j=Journal(path);j.add('tick','minute',{'index':0});j.close()
+            j=Journal(path);self.assertEqual(j.latest('tick','minute')['index'],0);j.add('tick','minute',{'index':1});self.assertEqual(j.count('tick'),2);j.close()
+if __name__=='__main__':unittest.main()
