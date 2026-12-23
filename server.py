@@ -61,6 +61,31 @@ service = TransitService(Gateway({"databus": Databus(get)}), {
     "dataset_query": ("databus", "query"),
 })
 
+from datetime import datetime, timezone
+import re
+
+_PROCESS_STARTED_AT = datetime.now(timezone.utc).isoformat()
+
+def deployment_identity() -> dict:
+    """Identity of this running process, never repository HEAD."""
+    sha = os.getenv("RENDER_GIT_COMMIT") or os.getenv("GIT_COMMIT")
+    if not sha or not re.fullmatch(r"[0-9a-fA-F]{40}", sha):
+        sha = None
+    return {
+        "git_commit": sha,
+        "build_at": os.getenv("BUILD_TIMESTAMP") or None,
+        "deployed_at": os.getenv("DEPLOY_TIMESTAMP") or None,
+        "process_started_at": _PROCESS_STARTED_AT,
+        "environment": "render" if os.getenv("RENDER") else "local_or_unknown",
+        "mcp_contract_version": "1",
+    }
+
+@mcp.tool(annotations=ToolAnnotations(readOnlyHint=True))
+async def server_info() -> dict:
+    """Return running deployment identity and actual registered MCP tools."""
+    tools = await mcp.list_tools()
+    return {**deployment_identity(), "tools": sorted(tool.name for tool in tools)}
+
 @mcp.tool(annotations=ToolAnnotations(readOnlyHint=True))
 @audited
 def capabilities() -> dict:
@@ -70,7 +95,7 @@ def capabilities() -> dict:
     unavailable = ["autoto"]
     (operations if routing["configured"] else unavailable).append("plan_journey")
     (operations if routing["google_configuration"]["configured"] else unavailable).append("google_plan_journey")
-    return {"providers":["databus","busbuzz"] + routing["providers"], "operations":operations,
+    return {"deployment": deployment_identity(), "providers":["databus","busbuzz"] + routing["providers"], "operations":operations + ["server_info"],
             "live_position_providers":list(live_gateway.adapters), "live_position_modes":["fallback","compare","merge"],
             "route_planner":routing, "unavailable":unavailable}
 
