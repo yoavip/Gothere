@@ -32,7 +32,23 @@ def project(p,stops):
     if best[0]>750:return None,'off_stop_polyline'
     if any(b[0]<best[0]+80 and abs(b[1]-best[1])>1.5 for b in out[1:]):return None,'ambiguous_projection'
     return best,None
-def eligible(r):return epoch(r['arrival_time'])-epoch(r['gtfs_ride__start_time'])>=1800
+def eligible(r,min_origin_minutes=30):
+    return bool(r.get('gtfs_ride__start_time')) and epoch(r['arrival_time'])-epoch(r['gtfs_ride__start_time'])>=60*min_origin_minutes
+
+def resolve_start(target,route):
+    """Recover missing GTFS start only from the origin of the same complete ride."""
+    if target.get('gtfs_ride__start_time'):
+        return target
+    rid=target['gtfs_ride_id']
+    if not route or any(r['gtfs_ride_id']!=rid for r in route):
+        raise ValueError('different or empty ride')
+    ordered=sorted(route,key=lambda r:r['stop_sequence'])
+    if ordered[0]['stop_sequence'] not in (0,1) or not any(r['id']==target['id'] for r in ordered):
+        raise ValueError('missing origin or target')
+    origin=ordered[0]['departure_time']
+    if not origin or epoch(origin)>epoch(target['arrival_time']):
+        raise ValueError('invalid origin departure')
+    return dict(target,gtfs_ride__start_time=origin,start_time_source='same_gtfs_ride_origin_departure')
 def match_trip(gps,targets):
     matches=[r for r in targets if str(r['gtfs_route__line_ref'])==gps['line_ref'] and str(r['gtfs_route__operator_ref'])==gps['operator_ref'] and abs(epoch(r['gtfs_ride__start_time'])-epoch(gps['scheduled_start']))<=60]
     exact=[r for r in matches if str(r['gtfs_ride__journey_ref'])==gps['journey_ref']]
@@ -140,15 +156,19 @@ def summarize(j):
         elif kind=='forecast':forecasts.append(v)
         elif kind=='passage':passages[key]=v
         elif kind=='baseline':baselines.append({'ts':ts,'stop':key,'status':v['status'],'raw':v.get('raw')})
-        elif kind=='schedule':schedules[key]={'status':v['status'],'eligible':len(v.get('targets',[]))}
+        elif kind=='schedule':schedules[key]={'status':v['status'],'eligible':len(v.get('targets',[])),'rejected':len(v.get('rejected',[]))}
         elif kind=='gps':
             s=suppliers.setdefault(v['source'],{'calls':0,'ok':0,'positions':0});s['calls']+=1;s['ok']+=v['status']=='ok';s['positions']+=len(v.get('positions',[]))
     # Health/coverage, not accuracy: repeated samples from one vehicle cannot
     # count as independent trips. Legacy journals remain readable.
     reasons=Counter(); last={}; per_pair={}
+    def coverage():
+        return {'forecast_samples':0,'eta_samples':0,'trip_keys':set(),'eta_trip_keys':set(),'template_eta_samples':0}
+    config=j.latest('run','config') or {}
+    for p in config.get('pairs',[]):per_pair[':'.join(p[:2])]=coverage()
     for f in forecasts:
         k=f['key']; pair=':'.join(k.split(':')[:2])
-        p=per_pair.setdefault(pair,{'forecast_samples':0,'eta_samples':0,'trip_keys':set(),'eta_trip_keys':set(),'template_eta_samples':0})
+        p=per_pair.setdefault(pair,coverage())
         p['forecast_samples']+=1;p['trip_keys'].add(k)
         if 'eta' in f:
             p['eta_samples']+=1;p['eta_trip_keys'].add(k);p['template_eta_samples']+=bool(f.get('template'))
@@ -187,9 +207,9 @@ def main(a):
     pairs=[tuple(s.split(':')) for s in a.pair]
     if any(len(p) not in (2,3) or any(not v.isdigit() for v in p) for p in pairs):raise ValueError('use REF:STOP[:TEMPLATE_REF]')
     previous=j.latest('run','config')
-    if previous and previous['pairs']!=[list(p) for p in pairs]:raise ValueError('resume config mismatch')
+    if previous and (previous['pairs']!=[list(p) for p in pairs] or previous.get('min_origin_minutes',30)!=a.min_origin_minutes):raise ValueError('resume config mismatch')
     start=stamp(previous['start']) if previous else utcnow()
-    if not previous:j.add('run','config',{'start':iso(start),'duration_seconds':a.hours*3600,'pairs':pairs,'version':VERSION,'code_sha256':hashlib.sha256(pathlib.Path(__file__).read_bytes()).hexdigest(),'interval_seconds':60,'baseline_interval_seconds':600,'google_api_calls':0})
+    if not previous:j.add('run','config',{'start':iso(start),'duration_seconds':a.hours*3600,'pairs':pairs,'min_origin_minutes':a.min_origin_minutes,'version':VERSION,'code_sha256':hashlib.sha256(pathlib.Path(__file__).read_bytes()).hexdigest(),'interval_seconds':60,'baseline_interval_seconds':600,'google_api_calls':0})
     finish=start+dt.timedelta(hours=(previous['duration_seconds']/3600 if previous else a.hours))
     segment_end=min(finish,utcnow()+dt.timedelta(minutes=a.segment_minutes))
     refs=sorted({p[0] for p in pairs})
@@ -213,8 +233,23 @@ def main(a):
                     schedule_at[k]=now
                     try:
                         filt={'gtfs_stop__code':p[1],'gtfs_route__line_refs':ref,'arrival_time_from':iso(now-dt.timedelta(hours=4)),'arrival_time_to':iso(finish+dt.timedelta(hours=2))}
-                        raw=fetch_gtfs('gtfs_ride_stops',filt);targets[k]=[r for r in raw if eligible(r)]
-                        j.add('schedule',k,{'status':'ok','query':filt,'raw':raw,'targets':targets[k]})
+                        raw=fetch_gtfs('gtfs_ride_stops',filt);selected=[];rejected=[]
+                        for r in raw:
+                            try:
+                                if not r.get('gtfs_ride__start_time'):
+                                    rid=str(r['gtfs_ride_id'])
+                                    if rid not in routes:
+                                        cached=j.latest('route',rid)
+                                        if cached:routes[rid]=cached['rows']
+                                        else:
+                                            rows=fetch_gtfs('gtfs_ride_stops',{'gtfs_ride_ids':rid,'order_by':'stop_sequence asc'})
+                                            routes[rid]=sorted(rows,key=lambda row:row['stop_sequence']);j.add('route',rid,{'geometry':'stop_polyline','rows':routes[rid]})
+                                    r=resolve_start(r,routes[rid])
+                                if eligible(r,a.min_origin_minutes):selected.append(r)
+                            except (KeyError,TypeError,ValueError,OSError) as e:
+                                rejected.append({'ride_id':r.get('gtfs_ride_id'),'reason':type(e).__name__})
+                        targets[k]=selected
+                        j.add('schedule',k,{'status':'partial' if rejected else 'ok','query':filt,'raw':raw,'targets':targets[k],'rejected':rejected})
                     except Exception as e:
                         cached=j.latest('schedule',k)
                         if k not in targets and cached and cached['status']=='ok':targets[k]=cached['targets']
@@ -270,7 +305,7 @@ def main(a):
             if new>n:j.add('gap','overrun',{'from':n,'to':new-1});n=new
     j.close()
 if __name__=='__main__':
-    p=argparse.ArgumentParser();p.add_argument('--pair',action='append');p.add_argument('--hours',type=float,default=24);p.add_argument('--segment-minutes',type=float,default=1440);p.add_argument('--output',default='eta-recording')
+    p=argparse.ArgumentParser();p.add_argument('--pair',action='append');p.add_argument('--hours',type=float,default=24);p.add_argument('--segment-minutes',type=float,default=1440);p.add_argument('--output',default='eta-recording');p.add_argument('--min-origin-minutes',type=float,default=30)
     a=p.parse_args();a.pair=a.pair or DEFAULT
-    if a.hours<=0 or a.segment_minutes<=0:p.error('positive durations required')
+    if a.hours<=0 or a.segment_minutes<=0 or not math.isfinite(a.min_origin_minutes) or a.min_origin_minutes<0:p.error('positive durations and nonnegative minimum origin minutes required')
     main(a)
