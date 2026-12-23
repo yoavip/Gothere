@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """24-hour no-Google GPS forecast experiment. Python 3.11+, brotli; MCP optional for Autoto."""
+from collections import Counter
 import argparse, asyncio, concurrent.futures, datetime as dt, hashlib, json, math, os, pathlib, sqlite3, sys, time
 from urllib.parse import urlencode, urlsplit
 from urllib.request import urlopen
 from zoneinfo import ZoneInfo
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
-from live_gateway import Raw, Stride, STRIDE, LITE, LINEAGE, normalize, stamp, utcnow
+from live_gateway import Raw, Stride, STRIDE, LITE, LINEAGE, MAX_AGE, normalize, stamp, utcnow
 TZ=ZoneInfo('Asia/Jerusalem')
-VERSION='stop-polyline-v1'
+VERSION='stop-polyline-v2'
 DEFAULT=['19732:52395','15826:52395','36699:52395:15826']
 def iso(t): return t.isoformat()
 def dumps(v): return json.dumps(v,ensure_ascii=False,separators=(',',':'),default=str)
@@ -47,14 +48,36 @@ def estimate(gps,route,target,received,template=False):
     now=received.timestamp()
     d={'status':'after_target' if progress>=idx else 'ok','geometry':'gtfs_stop_polyline','progress':progress,'target_progress':idx,'segment':i,'segment_fraction':f,'cross_track_m':cross,'distance_to_stop_m':distance(p,point(target)),'remaining_scheduled_seconds':remaining,'scheduled_at_position':iso(dt.datetime.fromtimestamp(observed_schedule,dt.timezone.utc)),'source_observed_at':gps['recorded_at'],'recorded_epoch':actual,'estimated_at':iso(received),'template':template,'official_arrival':None if template else target['arrival_time'],'schedule_delay_seconds':None if template else actual-observed_schedule}
     if progress<idx:
-        d['eta']=iso(dt.datetime.fromtimestamp(max(now,actual+max(0,remaining)),dt.timezone.utc))
+        # A prediction elapsed since the last observation is not evidence of arrival now.
+        # Keep the projection for passage auditing, but abstain from publishing a false ETA.
+        if not 0<=now-actual<=MAX_AGE:
+            d['status']='stale_or_future_observation'
+        elif remaining<=0:
+            d['status']='nonpositive_remaining_schedule'
+        elif actual+remaining<=now:
+            d['status']='expired_prediction'
+        else:
+            d['eta']=iso(dt.datetime.fromtimestamp(actual+remaining,dt.timezone.utc))
     return d
-def bracket(a,b):
-    if not a or 'progress' not in a or 'progress' not in b:return None
+def bracket_reason(a,b):
+    """Explain rejection without changing the existing conservative geometry thresholds."""
+    if not a or 'progress' not in a or 'progress' not in b:return 'missing_projection'
+    if a.get('trip_id')!=b.get('trip_id') or a.get('template')!=b.get('template'):
+        return 'different_geometry'
+    if a.get('target',{}).get('id')!=b.get('target',{}).get('id'):
+        return 'different_target'
     t1,t2=a['recorded_epoch'],b['recorded_epoch']; k=b['target_progress']
-    if not(0<t2-t1<=180 and a['progress']<k<=b['progress'] and a['target_progress']==k and k-a['progress']<=1.0 and b['progress']-k<=1.0 and max(a['cross_track_m'],b['cross_track_m'])<=150 and max(a['distance_to_stop_m'],b['distance_to_stop_m'])<=1800):return None
+    if not (a['progress']<k<=b['progress'] and a['target_progress']==k):return 'no_crossing'
+    if not 0<t2-t1<=180:return 'sample_gap'
+    if k-a['progress']>1.0 or b['progress']-k>1.0:return 'segment_gap'
+    if max(a['cross_track_m'],b['cross_track_m'])>150:return 'cross_track'
+    if max(a['distance_to_stop_m'],b['distance_to_stop_m'])>1800:return 'too_far_from_stop'
+    return None
+def bracket(a,b):
+    if bracket_reason(a,b):return None
+    t1,t2=a['recorded_epoch'],b['recorded_epoch']; k=b['target_progress']
     t=t1+(t2-t1)*(k-a['progress'])/(b['progress']-a['progress'])
-    return {'kind':'inferred_gps_bracket','earliest':iso(dt.datetime.fromtimestamp(t1,dt.timezone.utc)),'latest':iso(dt.datetime.fromtimestamp(t2,dt.timezone.utc)),'estimated':iso(dt.datetime.fromtimestamp(t,dt.timezone.utc)),'uncertainty_seconds':t2-t1}
+    return {'kind':'inferred_gps_bracket','earliest':iso(dt.datetime.fromtimestamp(t1,dt.timezone.utc)),'latest':iso(dt.datetime.fromtimestamp(t2,dt.timezone.utc)),'estimated':iso(dt.datetime.fromtimestamp(t,dt.timezone.utc)),'uncertainty_seconds':t2-t1,'template_geometry':bool(b.get('template'))}
 class Journal:
     def __init__(self,path):
         self.db=sqlite3.connect(path);self.db.execute('PRAGMA journal_mode=WAL');self.db.execute('PRAGMA synchronous=FULL')
@@ -120,6 +143,20 @@ def summarize(j):
         elif kind=='schedule':schedules[key]={'status':v['status'],'eligible':len(v.get('targets',[]))}
         elif kind=='gps':
             s=suppliers.setdefault(v['source'],{'calls':0,'ok':0,'positions':0});s['calls']+=1;s['ok']+=v['status']=='ok';s['positions']+=len(v.get('positions',[]))
+    # Health/coverage, not accuracy: repeated samples from one vehicle cannot
+    # count as independent trips. Legacy journals remain readable.
+    reasons=Counter(); last={}; per_pair={}
+    for f in forecasts:
+        k=f['key']; pair=':'.join(k.split(':')[:2])
+        p=per_pair.setdefault(pair,{'forecast_samples':0,'eta_samples':0,'trip_keys':set(),'eta_trip_keys':set(),'template_eta_samples':0})
+        p['forecast_samples']+=1;p['trip_keys'].add(k)
+        if 'eta' in f:
+            p['eta_samples']+=1;p['eta_trip_keys'].add(k);p['template_eta_samples']+=bool(f.get('template'))
+        reason=bracket_reason(last.get(k),f)
+        reasons[reason or 'accepted']+=1
+        last[k]=f
+    for p in per_pair.values():
+        for field in ('trip_keys','eta_trip_keys'):p[field]=len(p[field])
     comparisons=[]
     for b in baselines:
         if b['status']!='ok':continue
@@ -138,11 +175,11 @@ def summarize(j):
     bins={}
     for f in forecasts:
         a=passages.get(f['key'])
-        if not a or 'eta' not in f or epoch(f['estimated_at'])>=epoch(a['earliest']):continue
+        if not a or 'eta' not in f or a.get('template_geometry') or f.get('template') or epoch(f['estimated_at'])>=epoch(a['earliest']):continue
         actual=epoch(a['estimated']);h=(actual-epoch(f['estimated_at']))/60
         label='0-10' if h<10 else '10-30' if h<30 else '30+'
         bins.setdefault(label,[]).append((epoch(f['eta'])-actual)/60)
-    return {'ticks':len(ticks),'first_tick':ticks[0] if ticks else None,'last_tick':ticks[-1] if ticks else None,'gps':suppliers,'schedules':schedules,'forecast_count':len(forecasts),'eta_count':sum('eta' in f for f in forecasts),'passages':passages,'errors_by_horizon_minutes':{k:{'n':len(v),'mae':sum(map(abs,v))/len(v),'bias':sum(v)/len(v)} for k,v in bins.items()},'baseline':[{k:v for k,v in b.items() if k!='raw'} for b in baselines],'matched_autoto_comparisons':comparisons,'missing_trip_samples':j.count('missing'),'forecasts':forecasts,'google_api_calls':0,'note':'GPS bracket is inferred, not independently observed; stop polyline approximates road. No baseline input to ETA.'}
+    return {'ticks':len(ticks),'first_tick':ticks[0] if ticks else None,'last_tick':ticks[-1] if ticks else None,'gps':suppliers,'schedules':schedules,'forecast_count':len(forecasts),'forecast_status_counts':dict(Counter(f['status'] for f in forecasts)),'coverage_by_pair':per_pair,'passage_candidate_reasons':dict(reasons),'eta_count':sum('eta' in f for f in forecasts),'passages':passages,'errors_by_horizon_minutes':{k:{'n':len(v),'mae':sum(map(abs,v))/len(v),'bias':sum(v)/len(v)} for k,v in bins.items()},'baseline':[{k:v for k,v in b.items() if k!='raw'} for b in baselines],'matched_autoto_comparisons':comparisons,'missing_trip_samples':j.count('missing'),'forecasts':forecasts,'google_api_calls':0,'note':'GPS bracket is inferred, not independently observed; stop polyline approximates road. Proxy error bins exclude template geometry and are not a verified accuracy benchmark. No baseline input to ETA.'}
 def main(a):
     path=pathlib.Path(a.output);path.mkdir(parents=True,exist_ok=True);j=Journal(path/'events.sqlite')
     lock=(path/'recorder.lock').open('w')
