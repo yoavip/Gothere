@@ -10,6 +10,7 @@ from datetime import datetime
 
 import google_routes as google
 import route_gateway as freebus
+import freebus_lite
 
 GTFS_PREFERENCE = {0: "LIGHT_RAIL", 1: "SUBWAY", 2: "TRAIN", 3: "BUS"}
 VEHICLE_TYPES = {
@@ -19,7 +20,7 @@ VEHICLE_TYPES = {
         "LONG_DISTANCE_TRAIN", "TRAIN"},
     3: {"BUS", "INTERCITY_BUS", "TROLLEYBUS"},
 }
-PROVIDERS = ("auto", "freebus", "google_routes")
+PROVIDERS = ("auto", "freebus", "google_routes", "freebus_lite")
 GOOGLE_LOCK = threading.Lock()
 
 
@@ -39,7 +40,8 @@ def routing_capabilities():
     cfg = google_configuration()
     google_configured = cfg["configured"]
     providers = [p for p, enabled in (("freebus", freebus_configured),
-                                      ("google_routes", google_configured)) if enabled]
+                                      ("google_routes", google_configured),
+                                      ("freebus_lite", freebus_lite.configuration()["configured"])) if enabled]
     auto = "freebus" if freebus_configured else (
         "google_routes" if google_configured and cfg["automatic_selection_enabled"] else None)
     return {
@@ -47,6 +49,7 @@ def routing_capabilities():
         "configured": bool(providers),
         "providers": providers,
         "freebus_configured": freebus_configured,
+        "freebus_lite": freebus_lite.configuration(),
         "google_routes": "configured" if google_configured else "not_configured",
         "google_configuration": cfg,
         "automatic_provider": auto,
@@ -231,7 +234,7 @@ def plan(origin, destination, depart_after=None, arrive_by=None,
          max_walk_meters=1000, max_transfers=4, results=3, modes=None,
          provider="auto"):
     if provider not in PROVIDERS:
-        raise ValueError("Use auto, freebus, or google_routes")
+        raise ValueError("Use auto, freebus, google_routes, or freebus_lite")
     origin, destination = freebus.validate_place(origin), freebus.validate_place(destination)
     depart_after, arrive_by = freebus.validate_time(depart_after), freebus.validate_time(arrive_by)
     if depart_after and arrive_by:
@@ -241,6 +244,9 @@ def plan(origin, destination, depart_after=None, arrive_by=None,
     _mode_codes(modes)
     args = (origin, destination, depart_after, arrive_by,
             max_walk_meters, max_transfers, results, modes)
+    if provider == "freebus_lite":
+        return freebus_lite.plan(origin, destination, depart_after, arrive_by,
+                                 max_transfers, results, _mode_codes(modes))
     if provider == "google_routes":
         return _google_itineraries(*args)
     if provider == "freebus":
@@ -259,3 +265,4 @@ def plan(origin, destination, depart_after=None, arrive_by=None,
     return {"provider": None, "status": "explicit_provider_required" if cfg["configured"] else "not_configured",
             "available_providers": ["google_routes"] if cfg["configured"] else [],
             "itineraries": []}
+
