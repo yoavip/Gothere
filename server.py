@@ -305,4 +305,49 @@ async def public_bootstrap_probe(request):
     import secrets
     return JSONResponse({"status": "ok", "version": "bootstrap-v1", "utc": datetime.now(timezone.utc).isoformat(), "nonce": secrets.token_hex(8)}, headers={"Cache-Control": "no-store"})
 
+
+# Browser-readable alternatives to isolate content-type and discovery failures.
+# Keep original endpoints unchanged for v1 clients.
+from starlette.responses import HTMLResponse
+from html import escape as _html_escape
+import logging as _bootstrap_logging
+import secrets as _bootstrap_secrets
+
+def _bootstrap_v2_payload(variant: str) -> dict:
+    payload = {"status": "ok", "version": "bootstrap-v2", "variant": variant,
+               "utc": datetime.now(timezone.utc).isoformat(),
+               "nonce": _bootstrap_secrets.token_hex(8)}
+    _bootstrap_logging.getLogger("gothere.bootstrap").warning(
+        "bootstrap_v2 variant=%s nonce=%s", variant, payload["nonce"])
+    return payload
+
+@mcp.custom_route("/api/v1/bootstrap-probe.txt", methods=["GET"])
+async def public_bootstrap_probe_text(request):
+    return PlainTextResponse(json.dumps(_bootstrap_v2_payload("text")),
+                             headers={"Cache-Control": "no-store"})
+
+@mcp.custom_route("/api/v1/bootstrap-probe.html", methods=["GET"])
+async def public_bootstrap_probe_html(request):
+    payload = _html_escape(json.dumps(_bootstrap_v2_payload("html")))
+    return HTMLResponse(
+        '<!doctype html><html lang="en"><head><meta charset="utf-8">'
+        '<title>Yalla bootstrap status</title></head><body>'
+        '<h1>Yalla bootstrap status</h1><p>Server communication is operational.</p>'
+        '<pre>' + payload + '</pre></body></html>',
+        headers={"Cache-Control": "no-store"})
+
+@mcp.custom_route("/api/v1/agent-instructions.html", methods=["GET"])
+async def public_agent_instructions_html(request):
+    original = await public_agent_instructions(request)
+    instructions = original.body.decode("utf-8").replace(
+        "https://databus-mcp.onrender.com/api/v1/bootstrap-probe",
+        "https://databus-mcp.onrender.com/api/v1/bootstrap-probe.html")
+    return HTMLResponse(
+        '<!doctype html><html lang="he" dir="rtl"><head><meta charset="utf-8">'
+        '<title>Yalla agent instructions</title></head><body><h1>Yalla</h1><pre>'
+        + _html_escape(instructions) + '</pre>'
+        '<p><a href="/api/v1/bootstrap-probe.html">Bootstrap status (HTML)</a></p>'
+        '<p><a href="/api/v1/bootstrap-probe.txt">Bootstrap status (text)</a></p>'
+        '</body></html>', headers={"Cache-Control": "no-store"})
+
 if __name__=='__main__': mcp.run(transport='streamable-http')
