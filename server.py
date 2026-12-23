@@ -147,7 +147,7 @@ def route_provider_status() -> dict:
 @mcp.tool(annotations=ToolAnnotations(readOnlyHint=True))
 @audited
 def plan_journey(origin: str, destination: str, depart_after: str | None=None, arrive_by: str | None=None, max_walk_meters: int=1000, max_transfers: int=4, results: int=3, modes: str | None=None, provider: str="auto") -> dict:
-    """Plan a public transit journey through FreeBus or Google Routes. Select provider=google_routes explicitly with lat,lon coordinates; FreeBus is preferred; automatic Google fallback is enabled by default when configured, and may be disabled by the operator. Use exactly one ISO time anchor or neither. Hard walking, transfer and requested GTFS mode limits apply. Google estimates are not verified live arrivals; display Google Maps attribution."""
+    """Plan a public transit journey through FreeBus or Google Routes. Experimental provider=freebus_lite uses a configured partial schedule snapshot and GTFS stop IDs (not public stop codes); does not prove absence of service. Select provider=google_routes explicitly with lat,lon coordinates; FreeBus is preferred; automatic Google fallback is enabled by default when configured, and may be disabled by the operator. Use exactly one ISO time anchor or neither. Hard walking, transfer and requested GTFS mode limits apply. Google estimates are not verified live arrivals; display Google Maps attribution."""
     return journey_router.plan(origin, destination, depart_after, arrive_by, max_walk_meters, max_transfers, results, modes, provider)
 
 
@@ -198,3 +198,4 @@ async def live_arrivals(stopCode: str, line: str, directionId: str | None=None, 
 
 
 if __name__=='__main__': mcp.run(transport='streamable-http')
+
