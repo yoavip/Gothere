@@ -350,4 +350,18 @@ async def public_agent_instructions_html(request):
         '<p><a href="/api/v1/bootstrap-probe.txt">Bootstrap status (text)</a></p>'
         '</body></html>', headers={"Cache-Control": "no-store"})
 
+
+@mcp.custom_route("/yalla", methods=["GET"])
+async def public_yalla_landing(request):
+    # Stable public discovery page; no private or live transit data.
+    return HTMLResponse(
+        '<!doctype html><html lang="en"><head><meta charset="utf-8">'
+        '<title>Yalla public transit assistant</title>'
+        '<meta name="description" content="Yalla public transit assistant bootstrap and status"></head>'
+        '<body><h1>Yalla public transit assistant</h1>'
+        '<p>Public bootstrap experiment v2. No authentication is required for these read-only endpoints.</p>'
+        '<ul><li><a href="/api/v1/agent-instructions.html">Agent instructions</a></li>'
+        '<li><a href="/api/v1/bootstrap-probe.html">Live communication check</a></li></ul>'
+        '</body></html>', headers={"Cache-Control": "public, max-age=60"})
+
 if __name__=='__main__': mcp.run(transport='streamable-http')
