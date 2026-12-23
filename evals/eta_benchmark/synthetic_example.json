@@ -1,0 +1,45 @@
+{
+  "case_id": "synthetic-trip-stop-001",
+  "capture_id": "synthetic-station-capture-001",
+  "synthetic": true,
+  "captured_at": "2026-01-01T10:00:00+02:00",
+  "capture_precision": "exact",
+  "trip_stop_key": "synthetic:trip-1:stop-1",
+  "match_status": "verified",
+  "reference": {
+    "kind": "live_prediction",
+    "retention": "synthetic",
+    "trip_stop_key": "synthetic:trip-1:stop-1",
+    "eta": "2026-01-01T10:12:00+02:00"
+  },
+  "arrival": {
+    "kind": "inferred_gps_bracket",
+    "trip_stop_key": "synthetic:trip-1:stop-1",
+    "earliest": "2026-01-01T10:09:50+02:00",
+    "latest": "2026-01-01T10:10:20+02:00"
+  },
+  "predictions": [
+    {
+      "version": "baseline",
+      "mode": "replay",
+      "trip_stop_key": "synthetic:trip-1:stop-1",
+      "prediction_at": "2026-01-01T10:00:00+02:00",
+      "latest_input_received_at": "2026-01-01T09:59:57+02:00",
+      "eta": "2026-01-01T10:11:30+02:00",
+      "frozen_input_id": "synthetic-input-001"
+    },
+    {
+      "version": "candidate",
+      "mode": "replay",
+      "trip_stop_key": "synthetic:trip-1:stop-1",
+      "prediction_at": "2026-01-01T10:00:00+02:00",
+      "latest_input_received_at": "2026-01-01T09:59:57+02:00",
+      "eta": "2026-01-01T10:10:05+02:00",
+      "frozen_input_id": "synthetic-input-001"
+    }
+  ],
+  "frozen_input_id": "synthetic-input-001",
+  "input_event_ids": [
+    "synthetic-event-001"
+  ]
+}
