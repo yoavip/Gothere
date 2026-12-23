@@ -1,0 +1,38 @@
+name: OCI connectivity smoke test
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/oci-connectivity.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      OCI_PRIVATE_KEY: ${{ secrets.OCI_PRIVATE_KEY }}
+      OCI_USER: ${{ secrets.OCI_USER }}
+      OCI_TENANCY: ${{ secrets.OCI_TENANCY }}
+      OCI_FINGERPRINT: ${{ secrets.OCI_FINGERPRINT }}
+      OCI_REGION: il-jerusalem-1
+    steps:
+      - run: pip install oci
+      - name: Verify signed read-only request
+        run: |
+          python - <<'PY'
+          import os, oci, time
+          names = ['OCI_PRIVATE_KEY','OCI_USER','OCI_TENANCY','OCI_FINGERPRINT']
+          missing = [n for n in names if not os.environ.get(n)]
+          if missing:
+              raise SystemExit('Missing configuration: ' + ', '.join(missing))
+          config = dict(user=os.environ['OCI_USER'], tenancy=os.environ['OCI_TENANCY'], fingerprint=os.environ['OCI_FINGERPRINT'], region=os.environ['OCI_REGION'], key_content=os.environ['OCI_PRIVATE_KEY'])
+          oci.config.validate_config(config)
+          client = oci.identity.IdentityClient(config)
+          start = time.monotonic()
+          try:
+              response = client.list_availability_domains(config['tenancy'])
+          except oci.exceptions.ServiceError as e:
+              raise SystemExit(f'OCI request failed: HTTP {e.status}, {e.code}')
+          print(f'HTTP {response.status}; domains={len(response.data)}; latency_ms={(time.monotonic()-start)*1000:.0f}')
+          PY
