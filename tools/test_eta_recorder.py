@@ -2,7 +2,8 @@ import datetime as dt
 import pathlib
 import tempfile
 import unittest
-from eta_recorder import Journal, bracket, bracket_reason, estimate, match_trip, eligible, project, stamp, summarize
+from eta_replay import replay
+from eta_recorder import Journal, bracket, bracket_reason, estimate, match_trip, eligible, resolve_start, project, stamp, summarize
 
 def row(i,lat,lon,t):
     return {'id':i,'stop_sequence':i,'gtfs_stop__lat':lat,'gtfs_stop__lon':lon,
@@ -20,6 +21,16 @@ class Tests(unittest.TestCase):
         self.assertIs(match_trip(G,[S[2]]),S[2]);self.assertIsNone(match_trip(G,[S[2],dict(S[2],gtfs_ride_id=13)]))
     def test_eligible(self):
         self.assertTrue(eligible(S[2]));self.assertFalse(eligible(S[1]))
+    def test_missing_trip_start_recovers_from_exact_ride_origin(self):
+        target=dict(S[1],gtfs_ride__start_time=None)
+        self.assertFalse(eligible(target))
+        r=resolve_start(target,S)
+        self.assertEqual(r['gtfs_ride__start_time'],S[0]['departure_time'])
+        self.assertEqual(r['start_time_source'],'same_gtfs_ride_origin_departure')
+        self.assertTrue(eligible(r,20))
+        self.assertFalse(eligible(r,30))
+        with self.assertRaises(ValueError):resolve_start(target,S[2:])
+        with self.assertRaises(ValueError):resolve_start(target,[dict(x,gtfs_ride_id=44) for x in S])
     def test_eta(self):
         f=estimate(G,S,S[2],stamp('2026-12-22T22:36:00+00:00'))
         self.assertEqual(f['status'],'ok');self.assertAlmostEqual((stamp(f['eta'])-stamp('2026-12-22T22:45:00+00:00')).total_seconds(),0,places=2)
@@ -54,6 +65,7 @@ class Tests(unittest.TestCase):
     def test_summary_separates_samples_and_trips(self):
         with tempfile.TemporaryDirectory() as d:
             j=Journal(pathlib.Path(d)/'test.sqlite')
+            j.add('run','config',{'pairs':[['123','456'],['999','888']]})
             f={'key':'123:456:3:7:trip','status':'ok','eta':'2026-12-22T22:40:00+00:00','template':True}
             j.add('forecast',f['key'],f);j.add('forecast',f['key'],f)
             r=summarize(j);p=r['coverage_by_pair']['123:456']
@@ -61,7 +73,22 @@ class Tests(unittest.TestCase):
             self.assertEqual(p['eta_trip_keys'],1)
             self.assertEqual(p['template_eta_samples'],2)
             self.assertEqual(r['errors_by_horizon_minutes'],{})
+            self.assertEqual(r['coverage_by_pair']['999:888']['eta_samples'],0)
             j.close()
+    def test_replay_uses_only_already_recorded_route(self):
+        with tempfile.TemporaryDirectory() as d:
+            path=pathlib.Path(d)/'test.sqlite'
+            j=Journal(path)
+            f={'trip_id':'12','target':S[2],'gps':G,'status':'ok',
+               'eta':'2026-12-22T22:45:00+00:00','estimated_at':'2026-12-22T22:36:00+00:00'}
+            j.add('forecast','trip',f)
+            j.add('route','12',{'rows':S})
+            j.add('forecast','trip',f)
+            j.close()
+            r=replay(path)
+            self.assertEqual(r['not_replayable'],1)
+            self.assertEqual(r['evaluated'],1)
+            self.assertEqual(r['status_changes'],{'ok -> ok':1})
     def test_journal_resume(self):
         with tempfile.TemporaryDirectory() as d:
             path=pathlib.Path(d)/'events.sqlite'
