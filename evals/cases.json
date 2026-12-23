@@ -49,8 +49,7 @@
     "prompt": "כמה רחוק האוטובוס ממני?",
     "fixture": {
       "reported_m": 54600,
-      "straight_line_m": 2500,
-      "synthetic": true
+      "straight_line_m": 2500
     },
     "expected": {
       "distance_conflict": true
