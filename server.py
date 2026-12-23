@@ -183,6 +183,69 @@ def google_plan_journey(origin_lat: float, origin_lon: float, destination_lat: f
     return journey_router.google_plan(origin_lat, origin_lon, destination_lat, destination_lon, mode, departure_time, arrival_time, alternatives, preferred_transit_modes, transit_routing_preference)
 
 
+def carry_forward_delay(visits, stop_code, line_ref, now):
+    """Infer target arrival from the last explicitly observed upstream call in the same SIRI journey."""
+    from datetime import timedelta
+    from live_gateway import stamp
+    predictions = {}
+    for visit in visits:
+        try:
+            j = visit["MonitoredVehicleJourney"]
+            if str(j["LineRef"]) != str(line_ref):
+                continue
+            recorded = stamp(visit["RecordedAtTime"])
+            if not -5 <= (now-recorded).total_seconds() <= 180:
+                continue
+            calls = [j.get("MonitoredCall", {})] + j.get("OnwardCalls", {}).get("OnwardCall", [])
+            previous = j.get("PreviousCalls", {}).get("PreviousCall", [])
+            for target in calls:
+                if str(target.get("StopPointRef")) != str(stop_code):
+                    continue
+                aimed = stamp(target["AimedArrivalTime"])
+                order = int(target["Order"])
+                candidates = []
+                for call in previous:
+                    if int(call["Order"]) >= order or not call.get("ActualArrivalTime"):
+                        continue
+                    actual = stamp(call["ActualArrivalTime"])
+                    planned = stamp(call["AimedArrivalTime"])
+                    if actual <= now and planned <= aimed:
+                        candidates.append((int(call["Order"]), actual, planned, call))
+                if not candidates:
+                    continue
+                _, actual, planned, call = max(candidates, key=lambda c: (c[0], c[1]))
+                delay = (actual-planned).total_seconds()
+                predicted = aimed + timedelta(seconds=delay)
+                if predicted < now:
+                    continue
+                frame = j["FramedVehicleJourneyRef"]
+                key = (str(j["OperatorRef"]), str(frame["DataFrameRef"]), str(frame["DatedVehicleJourneyRef"]), str(j["VehicleRef"]))
+                item = {"journey_identity": list(key), "scheduled_at": aimed.isoformat(),
+                        "predicted_at": predicted.isoformat(), "delay_seconds": delay,
+                        "reference_stop": str(call["StopPointRef"]), "reference_actual_at": actual.isoformat(),
+                        "reference_scheduled_at": planned.isoformat(), "recorded_at": recorded.isoformat(),
+                        "source": "openbus_raw", "evidence_kind": "inferred", "method": "carry_forward_last_observed_delay"}
+                if key not in predictions or item["recorded_at"] > predictions[key]["recorded_at"]:
+                    predictions[key] = item
+        except (KeyError, ValueError, TypeError, AttributeError, OverflowError):
+            continue
+    return list(predictions.values())
+
+async def independent_arrival_estimates(refs, stop_code):
+    from live_gateway import utcnow
+    adapter = live_gateway.adapters.get("openbus_raw")
+    if adapter is None:
+        return {"status": "source_unavailable", "estimates": []}
+    estimates = []
+    errors = []
+    for ref in refs[:8]:
+        try:
+            rows, _ = await asyncio.to_thread(adapter.rows, ref, utcnow())
+            estimates.extend(carry_forward_delay(rows, stop_code, ref, utcnow()))
+        except Exception as e:
+            errors.append(type(e).__name__)
+    return {"status": "ok" if estimates else "no_matched_observed_calls", "estimates": estimates, "errors": errors}
+
 @mcp.tool(annotations=ToolAnnotations(readOnlyHint=True))
 @audited
 async def live_arrivals(stopCode: str, line: str, directionId: str | None=None, origin_lat: float | None=None, origin_lon: float | None=None, destination_lat: float | None=None, destination_lon: float | None=None) -> dict:
@@ -219,7 +282,7 @@ async def live_arrivals(stopCode: str, line: str, directionId: str | None=None, 
         except Exception as e:
             return {"status":"error","error":type(e).__name__}
     results=await asyncio.gather(google(),*(gps(ref) for ref in refs))
-    return {"stopCode":stopCode,"line":line,"sampled_at":now,"scheduled":departures,"gps":results[1:],"google":results[0],"independent_eta":{"status":"not_implemented"},"observed_arrivals":[]}
+    return {"stopCode":stopCode,"line":line,"sampled_at":now,"scheduled":departures,"gps":results[1:],"google":results[0],"independent_eta":await independent_arrival_estimates(refs, stopCode),"observed_arrivals":[]}
 
 
 if __name__=='__main__': mcp.run(transport='streamable-http')
