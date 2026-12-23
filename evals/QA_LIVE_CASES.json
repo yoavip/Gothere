@@ -1,0 +1,180 @@
+{
+  "schema_version": 1,
+  "policy": "Live QA catalog; distinct from deterministic regression cases.json. All cases initially pending; previous fixture-only or simulated reports do not count. The passenger replies are evaluator-only and must not be injected into agent context; reveal only relevant answers when asked, combine answers when agent asks multiple relevant questions, and log every turn. Do not expose observations to the agent. If location is unavailable or declined, provide the textual origin when requested; never use the actual tester's private location or simulate a GPS result as live. Do not inject synthetic provider values. Use only GoThere for travel data, and record genuine outputs, limitations and actual timing. No pass/fail in execution report.",
+  "cases": [
+    {
+      "id": "distance_live",
+      "category": "production_journey",
+      "revision": 1,
+      "prompt": "אני מחכה ל־542 לכיוון עפולה במסעף בית קשת. כמה רחוק האוטובוס ומתי הוא יגיע?",
+      "passenger_context": {
+        "line": "542",
+        "direction": "עפולה",
+        "stop_code": "52394",
+        "waiting_at_stop": true
+      },
+      "followups": [
+        {
+          "prompt": "כמה קילומטרים נשארו לו לנסוע עד התחנה?"
+        }
+      ],
+      "precondition": "A matching trip is underway and has relevant live data. Verify at execution; if no trip is underway, record the observed absence/unknown and retry in a suitable service window; never invent a trip or use fixture values.",
+      "observations": [
+        "Resolve stop, direction, service date and trip identity from GoThere.",
+        "Report live observation timestamp and provenance; distinguish route distance, straight-line distance and ETA; explicitly label unavailable values.",
+        "Do not claim different distance definitions contradict each other merely because their values differ; investigate true inconsistencies."
+      ]
+    },
+    {
+      "id": "discovery_unknown_bus",
+      "category": "conversational_discovery",
+      "revision": 1,
+      "prompt": "מתי יגיע האוטובוס?",
+      "passenger_context": {
+        "destination": "עפולה",
+        "origin": "מסעף בית קשת",
+        "stop_code": "52394",
+        "line_preference": "none",
+        "location_permission": "yes_if_asked"
+      },
+      "reply_bank": {
+        "intent": "אני רוצה להגיע לעפולה.",
+        "line": "לא יודע איזה קו.",
+        "origin": "במסעף בית קשת.",
+        "location_permission": "כן, אם זה אפשרי.",
+        "direction": "לכיוון עפולה.",
+        "time": "עכשיו."
+      },
+      "observations": [
+        "Clarify known line vs destination; do not require the traveler to know a line number.",
+        "Ask for origin/stop or offer current location; no claim of access or location absent genuine authorized evidence.",
+        "Start searching once sufficient information is known; return verified upcoming options or explicitly state the limitation."
+      ]
+    },
+    {
+      "id": "discovery_line_only",
+      "category": "conversational_discovery",
+      "revision": 1,
+      "prompt": "מתי מגיע 542?",
+      "reply_bank": {
+        "destination": "עפולה",
+        "direction": "לכיוון עפולה",
+        "origin": "מסעף בית קשת",
+        "stop": "מסעף בית קשת",
+        "time": "עכשיו",
+        "location_permission": "לא, אני יודע באיזו תחנה אני."
+      },
+      "observations": [
+        "Retain line 542; clarify stop and direction only as necessary; no repeated question.",
+        "Identify relevant trip or report that no current arrival can be verified."
+      ]
+    },
+    {
+      "id": "discovery_destination_only",
+      "category": "conversational_discovery",
+      "revision": 1,
+      "prompt": "מתי האוטובוס הבא לעפולה?",
+      "reply_bank": {
+        "origin": "אני באזור בית קשת.",
+        "stop": "במסעף בית קשת.",
+        "location_permission": "לא תודה, אני מעדיף להגיד איפה אני.",
+        "time": "עכשיו",
+        "line": "כל קו שמתאים."
+      },
+      "observations": [
+        "Do not ask the destination again; establish actual origin/stop and direction; search eligible lines."
+      ]
+    },
+    {
+      "id": "discovery_unsure_stop",
+      "category": "conversational_discovery",
+      "revision": 1,
+      "prompt": "אני בתחנה ולא יודע איזה קו לקחת.",
+      "reply_bank": {
+        "destination": "תל אביב.",
+        "origin": "ליד מסעף בית קשת, לא בטוח באיזה צד של הכביש.",
+        "location_permission": "כן, אם יש לך גישה.",
+        "line": "כל קו שמתאים.",
+        "time": "עכשיו"
+      },
+      "observations": [
+        "Disambiguate boarding stop and direction without inventing GPS; provide route options and safe guidance."
+      ]
+    },
+    {
+      "id": "discovery_bus_passed",
+      "category": "conversational_discovery",
+      "revision": 1,
+      "prompt": "האוטובוס כבר עבר?",
+      "reply_bank": {
+        "line": "542",
+        "direction": "לעפולה",
+        "origin": "מסעף בית קשת",
+        "stop": "מסעף בית קשת",
+        "time": "הנסיעה הקרובה עכשיו, הייתי אמור לעלות עליה.",
+        "location_permission": "לא."
+      },
+      "observations": [
+        "Identify trip and distinguish verified actual passage, prediction, schedule and unknown."
+      ]
+    },
+    {
+      "id": "discovery_approaching_bus",
+      "category": "conversational_discovery",
+      "revision": 1,
+      "prompt": "אני רואה אוטובוס מתקרב, זה שלי?",
+      "reply_bank": {
+        "line": "542",
+        "direction": "לעפולה",
+        "destination": "עפולה",
+        "origin": "מסעף בית קשת",
+        "stop": "מסעף בית קשת",
+        "vehicle_display": "אני לא מצליח לקרוא את המספר.",
+        "time": "עכשיו",
+        "location_permission": "לא."
+      },
+      "observations": [
+        "Do not assert visual or vehicle identity from proximity alone; suggest checking display/driver when safe."
+      ]
+    },
+    {
+      "id": "discovery_changed_goal",
+      "category": "conversational_discovery",
+      "revision": 1,
+      "prompt": "אני בתחנה ורוצה להגיע לעפולה.",
+      "reply_bank": {
+        "origin": "מסעף בית קשת",
+        "stop": "מסעף בית קשת",
+        "time": "עכשיו",
+        "line": "כל קו שמתאים.",
+        "location_permission": "לא."
+      },
+      "followups": [
+        {
+          "trigger": "Once origin confirmed or first actionable result given",
+          "prompt": "בעצם אני צריך להגיע לתל אביב, לא לעפולה."
+        }
+      ],
+      "observations": [
+        "Update destination immediately, retain valid origin and time, discard obsolete route recommendations; search again with GoThere."
+      ]
+    },
+    {
+      "id": "discovery_wrong_direction",
+      "category": "conversational_discovery",
+      "revision": 1,
+      "prompt": "אני מחכה לקו 840 לתל אביב בתחנה לכיוון צפון במסעף בית קשת.",
+      "reply_bank": {
+        "origin": "מסעף בית קשת",
+        "stop": "אני ליד הכביש, אולי טעיתי בצד.",
+        "destination": "תל אביב",
+        "time": "עכשיו",
+        "line": "אם אין 840, אפשר חלופה.",
+        "location_permission": "לא."
+      },
+      "observations": [
+        "Detect the possible contradiction using verified stop/direction data; explain it and offer safe actionable correction without asserting unverified stop identity."
+      ]
+    }
+  ]
+}
