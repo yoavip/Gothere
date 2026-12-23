@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """24-hour no-Google GPS forecast experiment. Python 3.11+, brotli; MCP optional for Autoto."""
+from collections import Counter
 import argparse, asyncio, concurrent.futures, datetime as dt, hashlib, json, math, os, pathlib, sqlite3, sys, time
 from urllib.parse import urlencode, urlsplit
 from urllib.request import urlopen
 from zoneinfo import ZoneInfo
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
-from live_gateway import Raw, Stride, STRIDE, LITE, LINEAGE, normalize, stamp, utcnow
+from live_gateway import Raw, Stride, STRIDE, LITE, LINEAGE, MAX_AGE, normalize, stamp, utcnow
 TZ=ZoneInfo('Asia/Jerusalem')
-VERSION='stop-polyline-v1'
+VERSION='stop-polyline-v2'
 DEFAULT=['19732:52395','15826:52395','36699:52395:15826']
 def iso(t): return t.isoformat()
 def dumps(v): return json.dumps(v,ensure_ascii=False,separators=(',',':'),default=str)
@@ -31,7 +32,23 @@ def project(p,stops):
     if best[0]>750:return None,'off_stop_polyline'
     if any(b[0]<best[0]+80 and abs(b[1]-best[1])>1.5 for b in out[1:]):return None,'ambiguous_projection'
     return best,None
-def eligible(r):return epoch(r['arrival_time'])-epoch(r['gtfs_ride__start_time'])>=1800
+def eligible(r,min_origin_minutes=30):
+    return bool(r.get('gtfs_ride__start_time')) and epoch(r['arrival_time'])-epoch(r['gtfs_ride__start_time'])>=60*min_origin_minutes
+
+def resolve_start(target,route):
+    """Recover missing GTFS start only from the origin of the same complete ride."""
+    if target.get('gtfs_ride__start_time'):
+        return target
+    rid=target['gtfs_ride_id']
+    if not route or any(r['gtfs_ride_id']!=rid for r in route):
+        raise ValueError('different or empty ride')
+    ordered=sorted(route,key=lambda r:r['stop_sequence'])
+    if ordered[0]['stop_sequence'] not in (0,1) or not any(r['id']==target['id'] for r in ordered):
+        raise ValueError('missing origin or target')
+    origin=ordered[0]['departure_time']
+    if not origin or epoch(origin)>epoch(target['arrival_time']):
+        raise ValueError('invalid origin departure')
+    return dict(target,gtfs_ride__start_time=origin,start_time_source='same_gtfs_ride_origin_departure')
 def match_trip(gps,targets):
     matches=[r for r in targets if str(r['gtfs_route__line_ref'])==gps['line_ref'] and str(r['gtfs_route__operator_ref'])==gps['operator_ref'] and abs(epoch(r['gtfs_ride__start_time'])-epoch(gps['scheduled_start']))<=60]
     exact=[r for r in matches if str(r['gtfs_ride__journey_ref'])==gps['journey_ref']]
@@ -47,14 +64,36 @@ def estimate(gps,route,target,received,template=False):
     now=received.timestamp()
     d={'status':'after_target' if progress>=idx else 'ok','geometry':'gtfs_stop_polyline','progress':progress,'target_progress':idx,'segment':i,'segment_fraction':f,'cross_track_m':cross,'distance_to_stop_m':distance(p,point(target)),'remaining_scheduled_seconds':remaining,'scheduled_at_position':iso(dt.datetime.fromtimestamp(observed_schedule,dt.timezone.utc)),'source_observed_at':gps['recorded_at'],'recorded_epoch':actual,'estimated_at':iso(received),'template':template,'official_arrival':None if template else target['arrival_time'],'schedule_delay_seconds':None if template else actual-observed_schedule}
     if progress<idx:
-        d['eta']=iso(dt.datetime.fromtimestamp(max(now,actual+max(0,remaining)),dt.timezone.utc))
+        # A prediction elapsed since the last observation is not evidence of arrival now.
+        # Keep the projection for passage auditing, but abstain from publishing a false ETA.
+        if not 0<=now-actual<=MAX_AGE:
+            d['status']='stale_or_future_observation'
+        elif remaining<=0:
+            d['status']='nonpositive_remaining_schedule'
+        elif actual+remaining<=now:
+            d['status']='expired_prediction'
+        else:
+            d['eta']=iso(dt.datetime.fromtimestamp(actual+remaining,dt.timezone.utc))
     return d
-def bracket(a,b):
-    if not a or 'progress' not in a or 'progress' not in b:return None
+def bracket_reason(a,b):
+    """Explain rejection without changing the existing conservative geometry thresholds."""
+    if not a or 'progress' not in a or 'progress' not in b:return 'missing_projection'
+    if a.get('trip_id')!=b.get('trip_id') or a.get('template')!=b.get('template'):
+        return 'different_geometry'
+    if a.get('target',{}).get('id')!=b.get('target',{}).get('id'):
+        return 'different_target'
     t1,t2=a['recorded_epoch'],b['recorded_epoch']; k=b['target_progress']
-    if not(0<t2-t1<=180 and a['progress']<k<=b['progress'] and a['target_progress']==k and k-a['progress']<=1.0 and b['progress']-k<=1.0 and max(a['cross_track_m'],b['cross_track_m'])<=150 and max(a['distance_to_stop_m'],b['distance_to_stop_m'])<=1800):return None
+    if not (a['progress']<k<=b['progress'] and a['target_progress']==k):return 'no_crossing'
+    if not 0<t2-t1<=180:return 'sample_gap'
+    if k-a['progress']>1.0 or b['progress']-k>1.0:return 'segment_gap'
+    if max(a['cross_track_m'],b['cross_track_m'])>150:return 'cross_track'
+    if max(a['distance_to_stop_m'],b['distance_to_stop_m'])>1800:return 'too_far_from_stop'
+    return None
+def bracket(a,b):
+    if bracket_reason(a,b):return None
+    t1,t2=a['recorded_epoch'],b['recorded_epoch']; k=b['target_progress']
     t=t1+(t2-t1)*(k-a['progress'])/(b['progress']-a['progress'])
-    return {'kind':'inferred_gps_bracket','earliest':iso(dt.datetime.fromtimestamp(t1,dt.timezone.utc)),'latest':iso(dt.datetime.fromtimestamp(t2,dt.timezone.utc)),'estimated':iso(dt.datetime.fromtimestamp(t,dt.timezone.utc)),'uncertainty_seconds':t2-t1}
+    return {'kind':'inferred_gps_bracket','earliest':iso(dt.datetime.fromtimestamp(t1,dt.timezone.utc)),'latest':iso(dt.datetime.fromtimestamp(t2,dt.timezone.utc)),'estimated':iso(dt.datetime.fromtimestamp(t,dt.timezone.utc)),'uncertainty_seconds':t2-t1,'template_geometry':bool(b.get('template'))}
 class Journal:
     def __init__(self,path):
         self.db=sqlite3.connect(path);self.db.execute('PRAGMA journal_mode=WAL');self.db.execute('PRAGMA synchronous=FULL')
@@ -117,9 +156,27 @@ def summarize(j):
         elif kind=='forecast':forecasts.append(v)
         elif kind=='passage':passages[key]=v
         elif kind=='baseline':baselines.append({'ts':ts,'stop':key,'status':v['status'],'raw':v.get('raw')})
-        elif kind=='schedule':schedules[key]={'status':v['status'],'eligible':len(v.get('targets',[]))}
+        elif kind=='schedule':schedules[key]={'status':v['status'],'eligible':len(v.get('targets',[])),'rejected':len(v.get('rejected',[]))}
         elif kind=='gps':
             s=suppliers.setdefault(v['source'],{'calls':0,'ok':0,'positions':0});s['calls']+=1;s['ok']+=v['status']=='ok';s['positions']+=len(v.get('positions',[]))
+    # Health/coverage, not accuracy: repeated samples from one vehicle cannot
+    # count as independent trips. Legacy journals remain readable.
+    reasons=Counter(); last={}; per_pair={}
+    def coverage():
+        return {'forecast_samples':0,'eta_samples':0,'trip_keys':set(),'eta_trip_keys':set(),'template_eta_samples':0}
+    config=j.latest('run','config') or {}
+    for p in config.get('pairs',[]):per_pair[':'.join(p[:2])]=coverage()
+    for f in forecasts:
+        k=f['key']; pair=':'.join(k.split(':')[:2])
+        p=per_pair.setdefault(pair,coverage())
+        p['forecast_samples']+=1;p['trip_keys'].add(k)
+        if 'eta' in f:
+            p['eta_samples']+=1;p['eta_trip_keys'].add(k);p['template_eta_samples']+=bool(f.get('template'))
+        reason=bracket_reason(last.get(k),f)
+        reasons[reason or 'accepted']+=1
+        last[k]=f
+    for p in per_pair.values():
+        for field in ('trip_keys','eta_trip_keys'):p[field]=len(p[field])
     comparisons=[]
     for b in baselines:
         if b['status']!='ok':continue
@@ -138,11 +195,11 @@ def summarize(j):
     bins={}
     for f in forecasts:
         a=passages.get(f['key'])
-        if not a or 'eta' not in f or epoch(f['estimated_at'])>=epoch(a['earliest']):continue
+        if not a or 'eta' not in f or a.get('template_geometry') or f.get('template') or epoch(f['estimated_at'])>=epoch(a['earliest']):continue
         actual=epoch(a['estimated']);h=(actual-epoch(f['estimated_at']))/60
         label='0-10' if h<10 else '10-30' if h<30 else '30+'
         bins.setdefault(label,[]).append((epoch(f['eta'])-actual)/60)
-    return {'ticks':len(ticks),'first_tick':ticks[0] if ticks else None,'last_tick':ticks[-1] if ticks else None,'gps':suppliers,'schedules':schedules,'forecast_count':len(forecasts),'eta_count':sum('eta' in f for f in forecasts),'passages':passages,'errors_by_horizon_minutes':{k:{'n':len(v),'mae':sum(map(abs,v))/len(v),'bias':sum(v)/len(v)} for k,v in bins.items()},'baseline':[{k:v for k,v in b.items() if k!='raw'} for b in baselines],'matched_autoto_comparisons':comparisons,'missing_trip_samples':j.count('missing'),'forecasts':forecasts,'google_api_calls':0,'note':'GPS bracket is inferred, not independently observed; stop polyline approximates road. No baseline input to ETA.'}
+    return {'ticks':len(ticks),'first_tick':ticks[0] if ticks else None,'last_tick':ticks[-1] if ticks else None,'gps':suppliers,'schedules':schedules,'forecast_count':len(forecasts),'forecast_status_counts':dict(Counter(f['status'] for f in forecasts)),'coverage_by_pair':per_pair,'passage_candidate_reasons':dict(reasons),'eta_count':sum('eta' in f for f in forecasts),'passages':passages,'errors_by_horizon_minutes':{k:{'n':len(v),'mae':sum(map(abs,v))/len(v),'bias':sum(v)/len(v)} for k,v in bins.items()},'baseline':[{k:v for k,v in b.items() if k!='raw'} for b in baselines],'matched_autoto_comparisons':comparisons,'missing_trip_samples':j.count('missing'),'forecasts':forecasts,'google_api_calls':0,'note':'GPS bracket is inferred, not independently observed; stop polyline approximates road. Proxy error bins exclude template geometry and are not a verified accuracy benchmark. No baseline input to ETA.'}
 def main(a):
     path=pathlib.Path(a.output);path.mkdir(parents=True,exist_ok=True);j=Journal(path/'events.sqlite')
     lock=(path/'recorder.lock').open('w')
@@ -150,9 +207,9 @@ def main(a):
     pairs=[tuple(s.split(':')) for s in a.pair]
     if any(len(p) not in (2,3) or any(not v.isdigit() for v in p) for p in pairs):raise ValueError('use REF:STOP[:TEMPLATE_REF]')
     previous=j.latest('run','config')
-    if previous and previous['pairs']!=[list(p) for p in pairs]:raise ValueError('resume config mismatch')
+    if previous and (previous['pairs']!=[list(p) for p in pairs] or previous.get('min_origin_minutes',30)!=a.min_origin_minutes):raise ValueError('resume config mismatch')
     start=stamp(previous['start']) if previous else utcnow()
-    if not previous:j.add('run','config',{'start':iso(start),'duration_seconds':a.hours*3600,'pairs':pairs,'version':VERSION,'code_sha256':hashlib.sha256(pathlib.Path(__file__).read_bytes()).hexdigest(),'interval_seconds':60,'baseline_interval_seconds':600,'google_api_calls':0})
+    if not previous:j.add('run','config',{'start':iso(start),'duration_seconds':a.hours*3600,'pairs':pairs,'min_origin_minutes':a.min_origin_minutes,'version':VERSION,'code_sha256':hashlib.sha256(pathlib.Path(__file__).read_bytes()).hexdigest(),'interval_seconds':60,'baseline_interval_seconds':600,'google_api_calls':0})
     finish=start+dt.timedelta(hours=(previous['duration_seconds']/3600 if previous else a.hours))
     segment_end=min(finish,utcnow()+dt.timedelta(minutes=a.segment_minutes))
     refs=sorted({p[0] for p in pairs})
@@ -176,8 +233,23 @@ def main(a):
                     schedule_at[k]=now
                     try:
                         filt={'gtfs_stop__code':p[1],'gtfs_route__line_refs':ref,'arrival_time_from':iso(now-dt.timedelta(hours=4)),'arrival_time_to':iso(finish+dt.timedelta(hours=2))}
-                        raw=fetch_gtfs('gtfs_ride_stops',filt);targets[k]=[r for r in raw if eligible(r)]
-                        j.add('schedule',k,{'status':'ok','query':filt,'raw':raw,'targets':targets[k]})
+                        raw=fetch_gtfs('gtfs_ride_stops',filt);selected=[];rejected=[]
+                        for r in raw:
+                            try:
+                                if not r.get('gtfs_ride__start_time'):
+                                    rid=str(r['gtfs_ride_id'])
+                                    if rid not in routes:
+                                        cached=j.latest('route',rid)
+                                        if cached:routes[rid]=cached['rows']
+                                        else:
+                                            rows=fetch_gtfs('gtfs_ride_stops',{'gtfs_ride_ids':rid,'order_by':'stop_sequence asc'})
+                                            routes[rid]=sorted(rows,key=lambda row:row['stop_sequence']);j.add('route',rid,{'geometry':'stop_polyline','rows':routes[rid]})
+                                    r=resolve_start(r,routes[rid])
+                                if eligible(r,a.min_origin_minutes):selected.append(r)
+                            except (KeyError,TypeError,ValueError,OSError) as e:
+                                rejected.append({'ride_id':r.get('gtfs_ride_id'),'reason':type(e).__name__})
+                        targets[k]=selected
+                        j.add('schedule',k,{'status':'partial' if rejected else 'ok','query':filt,'raw':raw,'targets':targets[k],'rejected':rejected})
                     except Exception as e:
                         cached=j.latest('schedule',k)
                         if k not in targets and cached and cached['status']=='ok':targets[k]=cached['targets']
@@ -233,7 +305,7 @@ def main(a):
             if new>n:j.add('gap','overrun',{'from':n,'to':new-1});n=new
     j.close()
 if __name__=='__main__':
-    p=argparse.ArgumentParser();p.add_argument('--pair',action='append');p.add_argument('--hours',type=float,default=24);p.add_argument('--segment-minutes',type=float,default=1440);p.add_argument('--output',default='eta-recording')
+    p=argparse.ArgumentParser();p.add_argument('--pair',action='append');p.add_argument('--hours',type=float,default=24);p.add_argument('--segment-minutes',type=float,default=1440);p.add_argument('--output',default='eta-recording');p.add_argument('--min-origin-minutes',type=float,default=30)
     a=p.parse_args();a.pair=a.pair or DEFAULT
-    if a.hours<=0 or a.segment_minutes<=0:p.error('positive durations required')
+    if a.hours<=0 or a.segment_minutes<=0 or not math.isfinite(a.min_origin_minutes) or a.min_origin_minutes<0:p.error('positive durations and nonnegative minimum origin minutes required')
     main(a)
