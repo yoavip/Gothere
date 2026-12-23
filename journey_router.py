@@ -1,7 +1,7 @@
 """GoThere route facade. Google is quota-guarded and not cached.
 
-Explicit Google selection is available when configured; automatic selection
-requires the operator's opt-in. Never claim Google transit times are live GPS.
+Google automatic selection is enabled by default when configured; the
+operator may explicitly disable it. Never claim Google transit times are live GPS.
 """
 import math
 import os
@@ -28,7 +28,7 @@ def google_configuration():
     return {
         "configured": key and quota_storage,
         "quota_storage_configured": quota_storage,
-        "automatic_selection_enabled": os.getenv("GOOGLE_ROUTE_FALLBACK_ENABLED", "").lower() in ("true", "1"),
+        "automatic_selection_enabled": os.getenv("GOOGLE_ROUTE_FALLBACK_ENABLED", "true").strip().lower() in ("true", "1"),
         "monthly_quota_limit": 1000,
         "readiness": "configuration_only_not_a_live_probe",
     }
