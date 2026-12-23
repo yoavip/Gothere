@@ -13,3 +13,6 @@
 
 ## Next QA handoff
 Prioritize J multi-turn and K under freshly loaded current AGENT.md; record version/blob, first actionable answer and total UI elapsed m:ss or unavailable, repeated questions, every downstream verification and net transfer buffer. Preserve partial status when endpoint unresolved. Do not count manual/simulated runs as clean coverage. Existing #21 and #26 cover relevant gaps; avoid duplicate issues. No prompt change justified by these already-addressed reports alone; no production rollout claim. Ledger is append-only by review cycle; future reports must be read before marking reviewed.
+
+## 2026-12-23 20:53 Israel
+Direct qa directory listing: same seven reports, zero new files relative to ledger; no claim about reports elsewhere. AGENT.md 0.12 verified blob 8d1a2a18f12c5bbf840738184c5a0e41cefb5a33. Acceptance protocol v0.2 / scenario N committed and read back, blob 51973107eb062f4a3b5f59aa58ee7a7f805b4d21. New issue evidence #37/#38: observed GPS then history gap, identity ambiguity and duration arithmetic; technical ownership remains CTO, behavioral regression N covers no false cancellation, no identity guessing and stale location. J/K/N clean execution and UI timings remain pending. No production verification.
