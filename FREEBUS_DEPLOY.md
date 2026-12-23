@@ -102,6 +102,6 @@ GTFS feed; Google Maps Platform Demo Key / Routes API documentation.
 The manual demo described above remains private and is not used by MCP.
 A separate server-side Google Routes adapter uses the existing configured
 API key and persistent monthly quota. See [GOOGLE_ROUTING.md](GOOGLE_ROUTING.md)
-for the explicit provider interface, controlled automatic selection, and
-deployment verification. This is not authorization to increase the quota
-or enable automatic paid calls.
+for the explicit provider interface, automatic Google selection (enabled
+by default following founder approval), and deployment verification.
+There is no authorization to increase the quota. The manual demo remains separate.

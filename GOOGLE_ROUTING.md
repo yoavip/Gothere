@@ -52,17 +52,18 @@ references, not private addresses; update date for actual usage):
 2. Deploy this PR only after CI/review. The explicit selection is enabled
    if both key and quota storage are configured. Existing FreeBus behavior
    remains the default if configured.
-3. Set `GOOGLE_ROUTE_FALLBACK_ENABLED=true` **only after the operator
-   approves automatic Google use** within the existing paid/API quota
-   policy. With this flag unset, callers can explicitly select Google, but
-   auto requests do not silently spend Google allowance. No fallback for
+3. Automatic Google selection is enabled by default (founder approval
+   2026-12-23), within the existing paid/API quota policy. FreeBus remains
+   preferred when configured; otherwise Google is selected when configured.
+   Set `GOOGLE_ROUTE_FALLBACK_ENABLED=false` to disable automatic Google
+   selection; explicit Google selection is still available. No fallback for
    explicit FreeBus. On fallback we report the original provider/status.
 4. Smoke-test `capabilities`, direct Google TRANSIT with departure/arrival
    anchors, unified explicit Google transit, DRIVE ETA, no-result status,
    and bounds on walking/transfers/modes. Use a small budget; do not use the
    live API in unit tests. Check the reserved quota before/after. Only claim
    new features are deployed after testing the actual MCP endpoint.
-5. To roll back automatic Google selection unset the flag. No schema change.
+5. To roll back automatic Google selection set the flag to `false`. No schema change.
 
 Credentials stay server-side, quota is reserved prior to each upstream
 request, invalid requests are rejected before quota reservation, database

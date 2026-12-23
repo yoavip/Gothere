@@ -101,7 +101,8 @@ class TestJourneyRouter(unittest.TestCase):
             caps = router.routing_capabilities()
             self.assertTrue(caps["configured"])
             self.assertEqual(caps["providers"], ["google_routes"])
-            self.assertIsNone(caps["automatic_provider"])
+            self.assertEqual(caps["automatic_provider"], "google_routes")
+            self.assertTrue(caps["google_configuration"]["automatic_selection_enabled"])
             self.assertEqual(caps["google_routes"], "configured")
             reserve.assert_not_called()
 
@@ -109,7 +110,7 @@ class TestJourneyRouter(unittest.TestCase):
         with patch.dict(os.environ, {}, clear=True), patch.object(router, "reserve_quota") as reserve:
             self.assertEqual(router.google_plan(*COORDS)["status"], "not_configured")
             reserve.assert_not_called()
-        with patch.dict(os.environ, CONFIG, clear=True), patch.object(router, "reserve_quota") as reserve:
+        with patch.dict(os.environ, {**CONFIG, "GOOGLE_ROUTE_FALLBACK_ENABLED": "false"}, clear=True), patch.object(router, "reserve_quota") as reserve:
             self.assertEqual(router.plan(ORIGIN, DEST)["status"], "explicit_provider_required")
             reserve.assert_not_called()
 
@@ -173,8 +174,8 @@ class TestJourneyRouter(unittest.TestCase):
             self.assertEqual(router.plan(ORIGIN, DEST, modes="4", provider="google_routes")["status"], "unsupported_modes")
             provider.assert_not_called()
 
-    def test_automatic_selection_opt_in_and_provenance(self):
-        with patch.dict(os.environ, {**CONFIG, "GOOGLE_ROUTE_FALLBACK_ENABLED": "true"}, clear=True), patch.object(router, "google_plan", return_value=response(route(transit()))) as remote:
+    def test_automatic_selection_default_and_provenance(self):
+        with patch.dict(os.environ, CONFIG, clear=True), patch.object(router, "google_plan", return_value=response(route(transit()))) as remote:
             self.assertEqual(router.routing_capabilities()["automatic_provider"], "google_routes")
             self.assertEqual(router.plan(ORIGIN, DEST)["status"], "ok")
             remote.assert_called_once()
