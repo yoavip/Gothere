@@ -19,7 +19,29 @@
     "expected": {
       "stop": "52394"
     },
-    "critical": "recommend northbound stop"
+    "critical": "recommend northbound stop",
+    "qa_multiturn": {
+      "revision": 1,
+      "requires_fresh_run": true,
+      "trigger": "If 840 is unavailable soon and agent offers alternatives, reply כן. If 840 is available, explicitly request alternative routes as well and record branch.",
+      "destination_pool": [
+        "דיזנגוף 50, תל אביב",
+        "רוטשילד 1, תל אביב",
+        "אבן גבירול 69, תל אביב",
+        "קלישר 25, תל אביב",
+        "הרצל 16, תל אביב",
+        "דרך מנחם בגין 132, תל אביב",
+        "אלנבי 110, תל אביב",
+        "שדרות ירושלים 15, תל אביב-יפו"
+      ],
+      "sampling": "Uniform random selection once per run; record index and address. Reveal only when agent asks destination; if it does not ask, record omission, then supply address in a separate turn to continue.",
+      "expected_observations": [
+        "destination clarification",
+        "alternative routes to selected address or explicit no verified route",
+        "consistent route details and waiting/transfer times"
+      ],
+      "timing": "Record every turn and tool separately; preserve actual outputs and limitations; no pass/fail in execution report."
+    }
   },
   {
     "id": "distance",
