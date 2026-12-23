@@ -1,0 +1,259 @@
+name: ETA recorder 24h (no Google)
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/eta-recorder.yml'
+permissions:
+  contents: read
+concurrency:
+  group: eta-recorder-24h
+  cancel-in-progress: false
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      AUTOTO_MCP_URL: ${{ secrets.AUTOTO_MCP_URL || vars.AUTOTO_MCP_URL || 'https://gateway.autotoapp.com/mcp' }}
+      AUTOTO_TOKEN: ${{ secrets.AUTOTO_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install 'mcp>=1.12,<2' 'brotli>=1.1,<2'
+      - run: python -m py_compile tools/eta_recorder.py
+      - name: Record GPS and ETA (no Google)
+        run: python -u tools/eta_recorder.py --hours 24 --segment-minutes 6.5 --output eta-recording
+      - name: Verify actual samples
+        run: |
+          python - <<'PY'
+          import json, sqlite3
+          p='eta-recording/events.sqlite'
+          db=sqlite3.connect(p)
+          assert db.execute('pragma integrity_check').fetchone()[0]=='ok'
+          r=json.load(open('eta-recording/summary.json'))
+          print(json.dumps({k:v for k,v in r.items() if k not in ('forecasts','passages')},ensure_ascii=False))
+          assert r['google_api_calls']==0
+          assert r['ticks']>=6, 'insufficient minute samples'
+          assert sum(x['ok'] for x in r['gps'].values())>=6, 'GPS providers not responding'
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: eta-state-0
+          path: |
+            eta-recording/events.sqlite*
+            eta-recording/summary.json
+          retention-days: 30
+          if-no-files-found: error
+  segment_1:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    needs: smoke
+    env:
+      AUTOTO_MCP_URL: ${{ secrets.AUTOTO_MCP_URL || vars.AUTOTO_MCP_URL || 'https://gateway.autotoapp.com/mcp' }}
+      AUTOTO_TOKEN: ${{ secrets.AUTOTO_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install 'mcp>=1.12,<2' 'brotli>=1.1,<2'
+      - run: python -m py_compile tools/eta_recorder.py
+      - uses: actions/download-artifact@v4
+        with:
+          name: eta-state-0
+          path: eta-recording
+      - name: Record GPS and ETA (no Google)
+        run: python -u tools/eta_recorder.py --hours 24 --segment-minutes 300 --output eta-recording
+      - name: Verify actual samples
+        run: |
+          python - <<'PY'
+          import json, sqlite3
+          p='eta-recording/events.sqlite'
+          db=sqlite3.connect(p)
+          assert db.execute('pragma integrity_check').fetchone()[0]=='ok'
+          r=json.load(open('eta-recording/summary.json'))
+          print(json.dumps({k:v for k,v in r.items() if k not in ('forecasts','passages')},ensure_ascii=False))
+          assert r['google_api_calls']==0
+          assert r['ticks']>=6, 'insufficient minute samples'
+          assert sum(x['ok'] for x in r['gps'].values())>=6, 'GPS providers not responding'
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: eta-state-1
+          path: |
+            eta-recording/events.sqlite*
+            eta-recording/summary.json
+          retention-days: 30
+          if-no-files-found: error
+  segment_2:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    needs: segment_1
+    env:
+      AUTOTO_MCP_URL: ${{ secrets.AUTOTO_MCP_URL || vars.AUTOTO_MCP_URL || 'https://gateway.autotoapp.com/mcp' }}
+      AUTOTO_TOKEN: ${{ secrets.AUTOTO_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install 'mcp>=1.12,<2' 'brotli>=1.1,<2'
+      - run: python -m py_compile tools/eta_recorder.py
+      - uses: actions/download-artifact@v4
+        with:
+          name: eta-state-1
+          path: eta-recording
+      - name: Record GPS and ETA (no Google)
+        run: python -u tools/eta_recorder.py --hours 24 --segment-minutes 300 --output eta-recording
+      - name: Verify actual samples
+        run: |
+          python - <<'PY'
+          import json, sqlite3
+          p='eta-recording/events.sqlite'
+          db=sqlite3.connect(p)
+          assert db.execute('pragma integrity_check').fetchone()[0]=='ok'
+          r=json.load(open('eta-recording/summary.json'))
+          print(json.dumps({k:v for k,v in r.items() if k not in ('forecasts','passages')},ensure_ascii=False))
+          assert r['google_api_calls']==0
+          assert r['ticks']>=6, 'insufficient minute samples'
+          assert sum(x['ok'] for x in r['gps'].values())>=6, 'GPS providers not responding'
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: eta-state-2
+          path: |
+            eta-recording/events.sqlite*
+            eta-recording/summary.json
+          retention-days: 30
+          if-no-files-found: error
+  segment_3:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    needs: segment_2
+    env:
+      AUTOTO_MCP_URL: ${{ secrets.AUTOTO_MCP_URL || vars.AUTOTO_MCP_URL || 'https://gateway.autotoapp.com/mcp' }}
+      AUTOTO_TOKEN: ${{ secrets.AUTOTO_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install 'mcp>=1.12,<2' 'brotli>=1.1,<2'
+      - run: python -m py_compile tools/eta_recorder.py
+      - uses: actions/download-artifact@v4
+        with:
+          name: eta-state-2
+          path: eta-recording
+      - name: Record GPS and ETA (no Google)
+        run: python -u tools/eta_recorder.py --hours 24 --segment-minutes 300 --output eta-recording
+      - name: Verify actual samples
+        run: |
+          python - <<'PY'
+          import json, sqlite3
+          p='eta-recording/events.sqlite'
+          db=sqlite3.connect(p)
+          assert db.execute('pragma integrity_check').fetchone()[0]=='ok'
+          r=json.load(open('eta-recording/summary.json'))
+          print(json.dumps({k:v for k,v in r.items() if k not in ('forecasts','passages')},ensure_ascii=False))
+          assert r['google_api_calls']==0
+          assert r['ticks']>=6, 'insufficient minute samples'
+          assert sum(x['ok'] for x in r['gps'].values())>=6, 'GPS providers not responding'
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: eta-state-3
+          path: |
+            eta-recording/events.sqlite*
+            eta-recording/summary.json
+          retention-days: 30
+          if-no-files-found: error
+  segment_4:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    needs: segment_3
+    env:
+      AUTOTO_MCP_URL: ${{ secrets.AUTOTO_MCP_URL || vars.AUTOTO_MCP_URL || 'https://gateway.autotoapp.com/mcp' }}
+      AUTOTO_TOKEN: ${{ secrets.AUTOTO_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install 'mcp>=1.12,<2' 'brotli>=1.1,<2'
+      - run: python -m py_compile tools/eta_recorder.py
+      - uses: actions/download-artifact@v4
+        with:
+          name: eta-state-3
+          path: eta-recording
+      - name: Record GPS and ETA (no Google)
+        run: python -u tools/eta_recorder.py --hours 24 --segment-minutes 300 --output eta-recording
+      - name: Verify actual samples
+        run: |
+          python - <<'PY'
+          import json, sqlite3
+          p='eta-recording/events.sqlite'
+          db=sqlite3.connect(p)
+          assert db.execute('pragma integrity_check').fetchone()[0]=='ok'
+          r=json.load(open('eta-recording/summary.json'))
+          print(json.dumps({k:v for k,v in r.items() if k not in ('forecasts','passages')},ensure_ascii=False))
+          assert r['google_api_calls']==0
+          assert r['ticks']>=6, 'insufficient minute samples'
+          assert sum(x['ok'] for x in r['gps'].values())>=6, 'GPS providers not responding'
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: eta-state-4
+          path: |
+            eta-recording/events.sqlite*
+            eta-recording/summary.json
+          retention-days: 30
+          if-no-files-found: error
+  segment_5:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    needs: segment_4
+    env:
+      AUTOTO_MCP_URL: ${{ secrets.AUTOTO_MCP_URL || vars.AUTOTO_MCP_URL || 'https://gateway.autotoapp.com/mcp' }}
+      AUTOTO_TOKEN: ${{ secrets.AUTOTO_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install 'mcp>=1.12,<2' 'brotli>=1.1,<2'
+      - run: python -m py_compile tools/eta_recorder.py
+      - uses: actions/download-artifact@v4
+        with:
+          name: eta-state-4
+          path: eta-recording
+      - name: Record GPS and ETA (no Google)
+        run: python -u tools/eta_recorder.py --hours 24 --segment-minutes 300 --output eta-recording
+      - name: Verify actual samples
+        run: |
+          python - <<'PY'
+          import json, sqlite3
+          p='eta-recording/events.sqlite'
+          db=sqlite3.connect(p)
+          assert db.execute('pragma integrity_check').fetchone()[0]=='ok'
+          r=json.load(open('eta-recording/summary.json'))
+          print(json.dumps({k:v for k,v in r.items() if k not in ('forecasts','passages')},ensure_ascii=False))
+          assert r['google_api_calls']==0
+          assert r['ticks']>=6, 'insufficient minute samples'
+          assert sum(x['ok'] for x in r['gps'].values())>=6, 'GPS providers not responding'
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: eta-state-5
+          path: |
+            eta-recording/events.sqlite*
+            eta-recording/summary.json
+          retention-days: 30
+          if-no-files-found: error
