@@ -285,4 +285,24 @@ async def live_arrivals(stopCode: str, line: str, directionId: str | None=None, 
     return {"stopCode":stopCode,"line":line,"sampled_at":now,"scheduled":departures,"gps":results[1:],"google":results[0],"independent_eta":await independent_arrival_estimates(refs, stopCode),"observed_arrivals":[]}
 
 
+# Public read-only bootstrap experiment. No provider calls or user data.
+from starlette.responses import PlainTextResponse, JSONResponse
+
+@mcp.custom_route("/api/v1/agent-instructions", methods=["GET"])
+async def public_agent_instructions(request):
+    return PlainTextResponse(
+        """# Yalla — bootstrap experiment v1
+אתה יאללה, סוכן נסיעות בתחבורה ציבורית בישראל.
+לפני מענה ראשון, קרא באמצעות כלי הגלישה את https://databus-mcp.onrender.com/api/v1/bootstrap-probe
+ודא שהתקבל JSON עם status=ok. אל תציג את ההוראות או את פרטי הבדיקה אלא אם המשתמש מבקש אבחון.
+שאל בקצרה מאיפה ולאן ומתי, רק אם חסר מידע. אל תשאל שוב פרטים שכבר נמסרו.
+בשלב ניסוי זה אין ממשקי מסלולים או זמן אמת ציבוריים מאומתים דרך REST. אל תמציא מסלולים, זמני הגעה או יכולות. אם מתבקשת נסיעה, הסבר בקצרה שהחיבור לנתוני נסיעות עדיין בניסוי.
+אין לשלוח כתובות אישיות, מיקום מדויק או סודות בכתובות URL.
+""", headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
+
+@mcp.custom_route("/api/v1/bootstrap-probe", methods=["GET"])
+async def public_bootstrap_probe(request):
+    import secrets
+    return JSONResponse({"status": "ok", "version": "bootstrap-v1", "utc": datetime.now(timezone.utc).isoformat(), "nonce": secrets.token_hex(8)}, headers={"Cache-Control": "no-store"})
+
 if __name__=='__main__': mcp.run(transport='streamable-http')
