@@ -368,5 +368,40 @@ async def public_yalla_landing(request):
         '<li><a href="/api/v1/bootstrap-probe.html">Live communication check</a></li></ul>'
         '</body></html>', headers={"Cache-Control": "public, max-age=60"})
 
-if __name__=='__main__': mcp.run(transport='streamable-http')
+# Bounded pilot collector: opt-in, single fixed public route/stop.
+# Runs independently of passenger requests; no Google data is retained.
+def eta_pilot_worker():
+    import logging
+    from zoneinfo import ZoneInfo
+    log = logging.getLogger("gothere.eta_pilot")
+    while True:
+        local = datetime.now(ZoneInfo("Asia/Jerusalem"))
+        if 19 <= local.hour < 23:
+            started = time.monotonic()
+            try:
+                sample = asyncio.run(live_arrivals("52394", "959"))
+                import psycopg
+                with psycopg.connect(os.environ["DATABASE_URL"], connect_timeout=3, sslmode="require") as db:
+                    with db.cursor() as cur:
+                        cur.execute("SET LOCAL statement_timeout = '5s'")
+                        cur.execute("CREATE SCHEMA IF NOT EXISTS gothere_private")
+                        cur.execute("REVOKE ALL ON SCHEMA gothere_private FROM PUBLIC")
+                        cur.execute("""CREATE TABLE IF NOT EXISTS gothere_private.eta_pilot_sample (
+                            sampled_at TIMESTAMPTZ PRIMARY KEY, stop_code TEXT NOT NULL,
+                            line TEXT NOT NULL, version TEXT, elapsed_ms INTEGER NOT NULL,
+                            evidence JSONB NOT NULL)""")
+                        # Exclude optional Google estimates and unrelated response metadata.
+                        evidence = {k: sample[k] for k in ("scheduled", "gps", "independent_eta", "observed_arrivals")}
+                        cur.execute("""INSERT INTO gothere_private.eta_pilot_sample VALUES
+                            (%s,%s,%s,%s,%s,%s::jsonb) ON CONFLICT DO NOTHING""",
+                            (sample["sampled_at"], "52394", "959", deployment_identity()["git_commit"],
+                             round((time.monotonic()-started)*1000), json.dumps(evidence)))
+            except Exception as exc:
+                log.warning("ETA pilot sample failed: %s", type(exc).__name__)
+        time.sleep(120)
+
+if __name__=='__main__':
+    if os.getenv("ETA_PILOT_ENABLED") == "1" and os.getenv("DATABASE_URL"):
+        threading.Thread(target=eta_pilot_worker, daemon=True, name="eta-pilot").start()
+    mcp.run(transport='streamable-http')
 
