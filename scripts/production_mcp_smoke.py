@@ -1,0 +1,106 @@
+"""External production MCP smoke test; no passenger data, no retries of paid calls."""
+import asyncio
+import json
+import os
+import time
+from datetime import timedelta
+from mcp import ClientSession
+from mcp.client.streamable_http import streamablehttp_client
+from jsonschema import Draft202012Validator
+
+URL = os.getenv("MCP_URL", "https://databus-mcp.onrender.com/mcp")
+EXPECTED = set("stride_schema stride_query delay_statistics capabilities dataset_schema dataset_query find_stops scheduled_arrivals when_to_leave live_vehicle_positions route_provider_status plan_journey google_plan_journey server_info live_arrivals".split())
+ARGS = {
+    "capabilities": {}, "server_info": {}, "route_provider_status": {},
+    "stride_schema": {"endpoint": "gtfs_stops"},
+    "dataset_schema": {"endpoint": "gtfs_stops"},
+    "delay_statistics": {"planned_actual_pairs": [["2026-01-01T10:00:00+02:00", "2026-01-01T10:01:00+02:00"]]},
+    "find_stops": {"query": "מסעף בית קשת"},
+    "scheduled_arrivals": {"stopCode": "52394"},
+    "when_to_leave": {"stopCode": "52394", "line": "959", "walkingMinutes": 5},
+    "live_vehicle_positions": {"line_ref": "14026", "mode": "fallback"},
+    "live_arrivals": {"stopCode": "52394", "line": "959"},
+    "plan_journey": {"origin": "32.718623,35.410537", "destination": "32.610,35.289", "results": 1},
+    "google_plan_journey": {"origin_lat": 32.718623, "origin_lon": 35.410537, "destination_lat": 32.610, "destination_lon": 35.289, "alternatives": False},
+}
+
+def payload(result):
+    if result.isError:
+        raise RuntimeError("MCP tool returned isError")
+    if result.structuredContent is not None:
+        data = result.structuredContent
+    else:
+        data = json.loads(next(c.text for c in result.content if c.type == "text"))
+    if isinstance(data, dict) and set(data) == {"result"} and isinstance(data["result"], dict):
+        data = data["result"]
+    return data
+
+def check(data):
+    if not isinstance(data, dict) or not data:
+        raise ValueError("Expected nonempty object")
+    for obj in (data, data.get("result", {}), data.get("result", {}).get("structuredContent", {}) if isinstance(data.get("result"), dict) else {}):
+        if isinstance(obj, dict) and (obj.get("isError") or obj.get("status") in ("error", "failed", "unavailable", "not_configured", "quota_exceeded")):
+            raise RuntimeError("Provider reported failure")
+
+async def run():
+    report = {"url": URL, "checks": [], "missing": [], "unexpected": []}
+    failed = False
+    try:
+        async with streamablehttp_client(URL, timeout=timedelta(seconds=60), sse_read_timeout=timedelta(seconds=120)) as (read, write, _):
+            async with ClientSession(read, write, read_timeout_seconds=timedelta(seconds=120)) as session:
+                await session.initialize()
+                report["initialize"] = "pass"
+                tools = {}
+                cursor = None
+                while True:
+                    page = await session.list_tools(cursor=cursor)
+                    tools.update({t.name: t for t in page.tools})
+                    cursor = page.nextCursor
+                    if not cursor:
+                        break
+                report["missing"] = sorted(EXPECTED - tools.keys())
+                report["unexpected"] = sorted(tools.keys() - EXPECTED)
+                failed |= bool(report["missing"] or report["unexpected"])
+                report["schemas"] = {name: tool.inputSchema for name, tool in tools.items()}
+                expected_sha = os.getenv("EXPECTED_SHA")
+                for name in ["server_info", "capabilities"] + sorted(EXPECTED - {"server_info", "capabilities", "stride_query", "dataset_query"}) + ["stride_query", "dataset_query"]:
+                    start = time.monotonic()
+                    row = {"tool": name}
+                    try:
+                        tool = tools[name]
+                        Draft202012Validator.check_schema(tool.inputSchema)
+                        if name.endswith("_query"):
+                            schema = results[name.replace("_query", "_schema")]
+                            names = {p["name"] for p in schema["parameters"]}
+                            key = next(k for k in ("code", "stop_code", "stop_id") if k in names)
+                            args = {"endpoint": "gtfs_stops", "filters": {key: "52394"}, "limit": 1}
+                        else:
+                            args = ARGS[name]
+                        Draft202012Validator(tool.inputSchema).validate(args)
+                        data = payload(await session.call_tool(name, args))
+                        check(data)
+                        results[name] = data
+                        if name == "server_info":
+                            report["deployment"] = data.get("git_commit")
+                            if expected_sha and data.get("git_commit") != expected_sha:
+                                raise RuntimeError("Deployment SHA mismatch")
+                            if set(data.get("tools", [])) != set(tools):
+                                raise RuntimeError("Registered tools mismatch")
+                        row["status"] = "pass"
+                    except Exception as exc:
+                        failed = True
+                        row.update(status="fail", error=type(exc).__name__, detail=str(exc)[:300])
+                    row["elapsed_ms"] = round((time.monotonic()-start)*1000)
+                    report["checks"].append(row)
+                    print(json.dumps(row, ensure_ascii=False), flush=True)
+    except Exception as exc:
+        failed = True
+        report["connection_error"] = type(exc).__name__ + ": " + str(exc)[:300]
+    finally:
+        with open("mcp-smoke-report.json", "w") as f:
+            json.dump(report, f, indent=2, ensure_ascii=False)
+    return int(failed)
+
+results = {}
+if __name__ == "__main__":
+    raise SystemExit(asyncio.run(run()))
