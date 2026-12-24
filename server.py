@@ -81,19 +81,46 @@ def deployment_identity() -> dict:
         "deployed_at": os.getenv("DEPLOY_TIMESTAMP") or None,
         "process_started_at": _PROCESS_STARTED_AT,
         "environment": "render" if os.getenv("RENDER") else "local_or_unknown",
-        "mcp_contract_version": "1",
+        "mcp_contract_version": "2",
     }
 
+async def interface_snapshot() -> dict:
+    """Stable digest of actual discoverable MCP tool definitions, not server code."""
+    from hashlib import sha256
+    tools = sorted(await mcp.list_tools(), key=lambda tool: tool.name)
+    definitions = [tool.model_dump(mode="json", by_alias=True, exclude_none=True) for tool in tools]
+    canonical = json.dumps(definitions, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    return {"tools": [tool.name for tool in tools],
+            "interface_fingerprint": "sha256:" + sha256(canonical.encode("utf-8")).hexdigest()}
+
 @mcp.tool(annotations=ToolAnnotations(readOnlyHint=True))
-def interface_refresh_probe() -> dict:
-    """Read-only MCP discovery probe; returns a fixed marker and deployment identity without external provider calls."""
-    return {"status": "ok", "marker": "refresh-probe-v1", "deployment": deployment_identity()}
+async def interface_refresh_probe(client_fingerprint: str | None = None, client_tools: list[str] | None = None) -> dict:
+    """Check whether Refresh Tools is needed. Pass the fingerprint saved after a verified refresh and/or the actual client-visible GoThere tool names. Without client evidence, the result is unknown. No external provider calls."""
+    snapshot = await interface_snapshot()
+    server_tools = set(snapshot["tools"])
+    missing = sorted(server_tools - set(client_tools)) if client_tools is not None else None
+    extra = sorted(set(client_tools) - server_tools) if client_tools is not None else None
+    if missing or extra:
+        required, reason = True, "tool_names_differ"
+    elif client_fingerprint is not None:
+        required = client_fingerprint != snapshot["interface_fingerprint"]
+        reason = "interface_fingerprint_changed" if required else "interface_fingerprint_matches"
+    elif client_tools is not None:
+        required, reason = None, "tool_names_match_but_schemas_unverified"
+    else:
+        required, reason = None, "client_snapshot_missing"
+    return {"status": "ok", "marker": "refresh-probe-v2", "deployment": deployment_identity(),
+            **snapshot, "refresh_required": required, "refresh_recommended": required is not False,
+            "reason": reason, "missing_client_tools": missing, "extra_client_tools": extra,
+            "action": "Refresh Tools, verify discovery, and save the new fingerprint."
+                      if required is True else
+                      "Provide the fingerprint saved after a verified refresh for a definitive answer."
+                      if required is None else "No refresh needed."}
 
 @mcp.tool(annotations=ToolAnnotations(readOnlyHint=True))
 async def server_info() -> dict:
     """Return running deployment identity and actual registered MCP tools."""
-    tools = await mcp.list_tools()
-    return {**deployment_identity(), "tools": sorted(tool.name for tool in tools)}
+    return {**deployment_identity(), **await interface_snapshot()}
 
 @mcp.tool(annotations=ToolAnnotations(readOnlyHint=True))
 @audited
