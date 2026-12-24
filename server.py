@@ -229,6 +229,22 @@ def carry_forward_delay(visits, stop_code, line_ref, now):
                         "reference_stop": str(call["StopPointRef"]), "reference_actual_at": actual.isoformat(),
                         "reference_scheduled_at": planned.isoformat(), "recorded_at": recorded.isoformat(),
                         "source": "openbus_raw", "evidence_kind": "inferred", "method": "carry_forward_last_observed_delay"}
+                # Shadow candidate: estimate delay drift from two distinct observed stops.
+                # Bound extrapolation and preserve the baseline until matched holdout passes.
+                earlier = [c for c in candidates if c[0] < int(call["Order"]) and c[2] < planned and c[1] <= actual]
+                if earlier:
+                    _, old_actual, old_planned, _ = max(earlier, key=lambda c: (c[0], c[1]))
+                    interval = (planned-old_planned).total_seconds()
+                    horizon = (aimed-planned).total_seconds()
+                    if interval >= 60 and 0 < horizon <= 1800:
+                        old_delay = (old_actual-old_planned).total_seconds()
+                        drift = max(-0.25, min(0.25, (delay-old_delay)/interval))
+                        adjustment = max(-120, min(120, drift*horizon*0.5))
+                        candidate = aimed + timedelta(seconds=delay+adjustment)
+                        if candidate >= now:
+                            item["shadow_eta"] = {"predicted_at": candidate.isoformat(),
+                                "method": "bounded_delay_drift_v1", "adjustment_seconds": adjustment,
+                                "reference_interval_seconds": interval, "evidence_kind": "inferred"}
                 if key not in predictions or item["recorded_at"] > predictions[key]["recorded_at"]:
                     predictions[key] = item
         except (KeyError, ValueError, TypeError, AttributeError, OverflowError):
