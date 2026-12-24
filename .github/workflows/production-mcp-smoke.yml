@@ -1,0 +1,67 @@
+name: Production MCP smoke
+on:
+  deployment_status:
+  workflow_dispatch:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '25 4 * * *'
+permissions:
+  contents: read
+concurrency:
+  group: production-mcp-smoke
+  cancel-in-progress: false
+jobs:
+  smoke:
+    if: github.event_name != 'deployment_status' || github.event.deployment_status.state == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install 'mcp>=1.12,<2' 'jsonschema>=4,<5'
+      - name: Wait for Render deployment on push
+        if: github.event_name == 'push'
+        env:
+          EXPECTED_SHA: ${{ github.sha }}
+        run: |
+          python - <<'PY'
+          import asyncio, os, time
+          from datetime import timedelta
+          from mcp import ClientSession
+          from mcp.client.streamable_http import streamablehttp_client
+          import json
+          async def probe():
+              async with streamablehttp_client("https://databus-mcp.onrender.com/mcp", timeout=timedelta(seconds=30)) as (r,w,_):
+                  async with ClientSession(r,w) as s:
+                      await s.initialize()
+                      result = await s.call_tool("capabilities", {})
+                      data = result.structuredContent or json.loads(result.content[0].text)
+                      data = data.get("result", data)
+                      return data["deployment"]["git_commit"]
+          for i in range(30):
+              try:
+                  sha = asyncio.run(asyncio.wait_for(probe(), 40))
+                  print("Production SHA:", sha, flush=True)
+                  if sha == os.environ["EXPECTED_SHA"]:
+                      break
+              except Exception as e:
+                  print(type(e).__name__, flush=True)
+              time.sleep(15)
+          else:
+              raise SystemExit("Expected deployment not observed")
+          PY
+      - name: Run production smoke
+        if: always()
+        env:
+          EXPECTED_SHA: ${{ github.event_name == 'push' && github.sha || '' }}
+        run: python scripts/production_mcp_smoke.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mcp-smoke-report
+          path: mcp-smoke-report.json
