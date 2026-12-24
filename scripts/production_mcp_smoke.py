@@ -9,9 +9,9 @@ from mcp.client.streamable_http import streamablehttp_client
 from jsonschema import Draft202012Validator
 
 URL = os.getenv("MCP_URL", "https://databus-mcp.onrender.com/mcp")
-EXPECTED = set("stride_schema stride_query delay_statistics capabilities dataset_schema dataset_query find_stops scheduled_arrivals when_to_leave live_vehicle_positions route_provider_status plan_journey google_plan_journey server_info live_arrivals".split())
+EXPECTED = set("stride_schema stride_query delay_statistics capabilities dataset_schema dataset_query find_stops scheduled_arrivals when_to_leave live_vehicle_positions route_provider_status plan_journey google_plan_journey server_info live_arrivals interface_refresh_probe".split())
 ARGS = {
-    "capabilities": {}, "server_info": {}, "route_provider_status": {},
+    "capabilities": {}, "server_info": {}, "interface_refresh_probe": {}, "route_provider_status": {},
     "stride_schema": {"endpoint": "gtfs_stops"},
     "dataset_schema": {"endpoint": "gtfs_stops"},
     "delay_statistics": {"planned_actual_pairs": [["2026-01-01T10:00:00+02:00", "2026-01-01T10:01:00+02:00"]]},
