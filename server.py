@@ -85,6 +85,11 @@ def deployment_identity() -> dict:
     }
 
 @mcp.tool(annotations=ToolAnnotations(readOnlyHint=True))
+def interface_refresh_probe() -> dict:
+    """Read-only MCP discovery probe; returns a fixed marker and deployment identity without external provider calls."""
+    return {"status": "ok", "marker": "refresh-probe-v1", "deployment": deployment_identity()}
+
+@mcp.tool(annotations=ToolAnnotations(readOnlyHint=True))
 async def server_info() -> dict:
     """Return running deployment identity and actual registered MCP tools."""
     tools = await mcp.list_tools()
@@ -99,7 +104,7 @@ def capabilities() -> dict:
     unavailable = ["autoto"]
     (operations if routing["configured"] else unavailable).append("plan_journey")
     (operations if routing["google_configuration"]["configured"] else unavailable).append("google_plan_journey")
-    return {"deployment": deployment_identity(), "providers":["databus","busbuzz"] + routing["providers"], "operations":operations + ["server_info"],
+    return {"deployment": deployment_identity(), "providers":["databus","busbuzz"] + routing["providers"], "operations":operations + ["server_info", "interface_refresh_probe"],
             "live_position_providers":list(live_gateway.adapters), "live_position_modes":["fallback","compare","merge"],
             "route_planner":routing, "unavailable":unavailable, "provider_capture":capture_status()}
 
