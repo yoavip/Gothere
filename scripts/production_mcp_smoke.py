@@ -86,6 +86,22 @@ async def run():
                                 raise RuntimeError("Deployment SHA mismatch")
                             if set(data.get("tools", [])) != set(tools):
                                 raise RuntimeError("Registered tools mismatch")
+                        if name == "interface_refresh_probe":
+                            fingerprint = data["interface_fingerprint"]
+                            if data["refresh_required"] is not None or not data["refresh_recommended"]:
+                                raise RuntimeError("Probe must report unknown without client evidence")
+                            if fingerprint != results["server_info"]["interface_fingerprint"]:
+                                raise RuntimeError("Probe and discovery fingerprints disagree")
+                            for probe_args, expected in (
+                                ({"client_fingerprint": fingerprint, "client_tools": list(tools)}, False),
+                                ({"client_fingerprint": "sha256:" + "0" * 64}, True),
+                                ({"client_tools": sorted(set(tools) - {"interface_refresh_probe"})}, True),
+                                ({"client_tools": list(tools)}, None),
+                            ):
+                                Draft202012Validator(tool.inputSchema).validate(probe_args)
+                                probe = payload(await session.call_tool(name, probe_args))
+                                if probe["refresh_required"] is not expected:
+                                    raise RuntimeError("Unexpected refresh decision: " + str(probe))
                         row["status"] = "pass"
                     except Exception as exc:
                         failed = True
