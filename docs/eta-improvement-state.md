@@ -23,3 +23,7 @@ Owner: single ETA improvement task. Updated 2026-12-23 (Israel time).
 
 ## 2026-12-24 07:11 Israel — morning probe
 - Deployment 75289a0c038b3d701bd8db7efade60782ae70675; live_arrivals advertised but absent from client inventory. 14026 compare: all three providers no_fresh_data, zero vehicles; OpenBus 12872ms, Stride 6135ms, Lite 3626ms. No ETA or actual evidence. No algorithm change or regression. Continue 959/52394; prioritize scheduled server-side capture before evening trips. Do not count empty probes as accuracy samples.
+
+## 2026-12-24 — implementation checkpoint
+- Collector commit 3c48c2ea8f4a0f547d5e346f402323639e94d818: opt-in ETA_PILOT_ENABLED=1, 19–23 Israel time, 120s sleep, private PostgreSQL samples. Activation and runtime not verified. No actual arrival detector yet.
+- Shadow candidate ee94d12780f185b9c44dbf70306c724467e6b87b: bounded delay drift using two distinct upstream actual calls; slope capped ±0.25, shrinkage 0.5, adjustment capped ±120s. These are experimental defaults, not fitted. Baseline remains unchanged. No tests or holdout yet. Next: test synthetic edge cases, verify deployment and collector activation, collect matched arrivals; do not promote candidate before gate. No passed pairs.
