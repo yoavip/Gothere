@@ -37,7 +37,9 @@ def database():
                 created_at TIMESTAMPTZ DEFAULT now(), rating INTEGER NOT NULL CHECK(rating BETWEEN 1 AND 5),
                 category TEXT NOT NULL, outcome TEXT NOT NULL, comment TEXT, version TEXT)""")
             cur.execute("DELETE FROM gothere_private.pilot_session WHERE created_at < now()-interval '30 days'")
-            yield cur
+            cur.execute("ALTER TABLE gothere_private.pilot_feedback ADD COLUMN IF NOT EXISTS event_id UUID")
+        cur.execute("""CREATE TABLE IF NOT EXISTS gothere_private.pilot_operation (event_id UUID PRIMARY KEY, session_id UUID NOT NULL REFERENCES gothere_private.pilot_session(id) ON DELETE CASCADE, created_at TIMESTAMPTZ DEFAULT now(), operation TEXT NOT NULL, elapsed_ms INTEGER NOT NULL, success BOOLEAN NOT NULL)""")
+        yield cur
 
 def start(token, consent):
     authorize(token, "PILOT_INVITE_TOKEN")
@@ -59,16 +61,21 @@ def verify(cur, sid, key):
         raise PermissionError("Unauthorized")
     return sid
 
-def submit(session_id, session_token, rating, category, outcome="unknown", comment=None, approved=False):
+def submit(session_id, session_token, rating, category, outcome="unknown", comment=None, approved=False, event_id=None):
     validate(rating, category, outcome, comment, approved)
     fid = uuid.uuid4()
     with database() as cur:
         sid = verify(cur, session_id, session_token)
+        if event_id is not None:
+            event_id = uuid.UUID(event_id)
+            cur.execute("SELECT 1 FROM gothere_private.pilot_operation WHERE session_id=%s AND event_id=%s", (sid,event_id))
+            if not cur.fetchone():
+                raise ValueError("Unknown session event")
         cur.execute("SELECT count(*) FROM gothere_private.pilot_feedback WHERE session_id=%s",(sid,))
         if cur.fetchone()[0] >= 100:
             raise ValueError("Feedback quota reached")
-        cur.execute("""INSERT INTO gothere_private.pilot_feedback(id,session_id,rating,category,outcome,comment,version)
-            VALUES (%s,%s,%s,%s,%s,%s,%s)""",(fid,sid,rating,category,outcome,comment,os.getenv("RENDER_GIT_COMMIT")))
+        cur.execute("""INSERT INTO gothere_private.pilot_feedback(id,session_id,rating,category,outcome,comment,version,event_id)
+            VALUES (%s,%s,%s,%s,%s,%s,%s,%s)""",(fid,sid,rating,category,outcome,comment,os.getenv("RENDER_GIT_COMMIT"),event_id))
     return {"status":"stored","feedback_id":str(fid)}
 
 def revoke(session_id, session_token):
@@ -80,7 +87,7 @@ def revoke(session_id, session_token):
 def export(admin_token):
     authorize(admin_token,"PILOT_ADMIN_TOKEN")
     with database() as cur:
-        cur.execute("""SELECT id,session_id,created_at,rating,category,outcome,comment,version
+        cur.execute("""SELECT id,session_id,created_at,rating,category,outcome,comment,version,event_id
             FROM gothere_private.pilot_feedback ORDER BY created_at DESC LIMIT 1000""")
-        keys=("id","session_id","created_at","rating","category","outcome","comment","version")
+        keys=("id","session_id","created_at","rating","category","outcome","comment","version","event_id")
         return [dict(zip(keys,[str(x) if isinstance(x,uuid.UUID) else x.isoformat() if hasattr(x,"isoformat") else x for x in row])) for row in cur.fetchall()]
