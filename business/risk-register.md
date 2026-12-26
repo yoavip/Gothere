@@ -18,3 +18,6 @@ R5 partial mitigation: PR14 and CI29 verified; CTO reports live GPS smoke, share
 
 ## 2026-12-23 00:56 Israel
 2026-12-23 00:56 Israel: R1/R2/R8 critical unchanged; Dec22 two-user milestone not evidenced. R5 new code ETA floor is heuristic, not guaranteed lower bound (traffic forecast and dwell uncertainty); validate against observed arrivals before hard clamping. R10 high CTO/CFO #18: request count differs from billable matrix elements; enforce atomic monthly event budget, fail closed, no production Google or content retention. R9 sensitivity: if free-user cost rises from 0.50 to 1.00, 14.90 price/10% conversion/3% fee/3 paid cost/850 fixed yields ~0.025 contribution per active user, ~34k break-even; measure actual fan-out before scaling. Assumptions only.
+
+## 2026-12-26
+Production smoke failure + transient timeout: CTO investigate, QA independent chat before pilot. Private plugin distribution blocked by official Sites rules; hosting free only through Jan31 2027, later cost unknown. Gozar licensing: source-specific commercial redistribution and retention rights required; no raw personal location resale. B2B demand and costs unmeasured. Jan3 high risk.
