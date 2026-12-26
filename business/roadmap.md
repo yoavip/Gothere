@@ -14,3 +14,6 @@ Founder #8 comments 7961503929/7961587753/7961636503: two testers tonight, manua
 
 ## 2026-12-23 00:56 Israel
 16 open issues; CI 61 green on 2690121, not E2E. New live_arrivals and weighted driving ETA floor code, regression tests; QA commit 52bf6bf reports production timeout in title. No verified new install in #8; Dec22 two-user milestone not evidenced by midnight. Jan3 remains at risk, no credible forecast. CTO #8 Dec23 proposed: report submission receipt/status, exact Free install steps, four cells and ETA; QA actual chat and official planner cross-check; Trainer verify canonical version. #11 parallel P0 per superseding founder comment; no persistent capture evidence reviewed. No recruitment.
+
+## 2026-12-26 17:00 Israel
+P0 #8/#62: private plugin 1.0.1 confirmed; external Free install not verified. PR63 draft, feedback foundation only. Main d02fb448 verification 116 success, production smoke 24 failure; capabilities retry succeeded but not E2E. Jan3 target at high risk, no reliable forecast. Proposed Dec28 CTO/QA evidence and ETA; Trainer canonical instructions; founder approval before recruitment. #11 parallel, no change to founder priorities. Gozar B2B research separate, no deployment.
