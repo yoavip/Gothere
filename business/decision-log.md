@@ -14,3 +14,5 @@ Initial reconstruction recorded 2026-12-22 12:57 Israel; gaps: earlier history a
 
 ## 2026-12-23 00:56 Israel
 Discovery 2026-12-23 00:56 Israel: founder instruction in QA conversation dated Dec22 adds official MOT planner as QA-only comparison, no undocumented API or bulk scraping; Google demo internal only, no content retention or production calls. Issue #18 title specifies 1,000 monthly requests; implementation not verified. Founder conversation also proposes weighted driving ETA floor; commits 86fc4ff/d046d26 implement and test, not proof of mathematical lower bound or production accuracy. CTO/QA owners.
+
+- Founder decision 2026-12-24, discovered 2026-12-26: Gozar independent bidirectional REST data service; Yalla first client, MCP adapter optional. https://github.com/yoavip/Gothere/pull/48 open, not merged; vision not implementation. Rationale shared accuracy and multi-client value; replaces agent-only framing. CTO/COO/QA; no international rollout authorized.
