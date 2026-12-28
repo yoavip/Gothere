@@ -1,19 +1,30 @@
-# Pilot roadmap — 2026-12-22 12:57 Israel
-Founder target (proposed date, not commitment): 10 consenting real users by 2027-01-03, then 100. Both ChatGPT and Claude, Android/iOS, Free accounts; first successful journey within 120s. No recruitment or spend without approval.
-Evidence: #8 founder Android Claude browser connection succeeded, instructions absent; account tier unverified. Marketplace metadata commits 5113769, 51ef01c, e1ac015, d0b3409 are not installation proof. Other three combinations not tested; 0/4 fully verified. README describes unauthenticated prototype. CI run 51026827947 green on 41a12a2, not E2E. QA reports zero completed chat tests. 12 open issues, no PRs returned.
-Critical path: #8 secure onboarding + canonical instruction delivery -> QA four-cell matrix and actual chat tests -> COO readiness -> founder recruitment approval -> real usage. #11 P1 parallel, privacy-safe capture.
-Proposed targets, pending owner estimates: CTO Dec 23 estimates, Dec 26 secure install; Trainer Dec 27 prompt version proof both channels; CTO Dec 28 minimal telemetry; QA Dec 30 four cells, Dec 31 quality gate; COO Jan 1 go/no-go; Jan 3 ten active users only if gates met. Forecast: at risk, no credible completion date until estimates and live tests. QA proposed 30 chats, >=90% valid, zero hard-constraint violations, p95 <=30s (not approved).
-Pilot 30 days: consent, 10 real users (not test accounts), first real trip and usable response, pseudonymous ID, channel/OS/tier, install duration, journey success, provider calls/cost/latency, prompt version, weekly repeat usage. No raw personal prompts or precise user locations by default. Proposed targets 8/10 first trip, 6/10 repeat week 2, 5/10 week 4, 3/10 choose hypothetical paid offer. No payment. Expand to 100 only after review.
+# Pilot roadmap — updated 2026-12-28 21:04 Israel
 
-## Update 2026-12-22 17:00 Israel
-13 open issues. #8 private personal Site-plugin sharing blocked per official docs and CTO comment 7948419554; public directory route remains unverified. Claude Free one custom connector documented, Android partial only; iOS untested. 0/4 full verification. Founder later directs #11 P0 parallel (supersedes earlier P1), #13 P0 separate Data Server with static outbound IPv4, shared independent PostgreSQL; no paid provisioning. Keep Autoto, evaluate Stride interim. #8 remains critical path; no owner ETA for completion. Jan 3 at risk, no validated forecast. QA 16:47 report 0/7 complete chats. Latest checked CI run 51088596930 success, not E2E. Proposed Dec 23 owner estimates unchanged; CTO to report public directory eligibility, secure onboarding and data-server cost/authorization separately; QA/Trainer retain existing deadlines. No recruitment.
+Founder target (proposed, not commitment): 10 consenting real users by 2027-01-03, then 100; both ChatGPT and Claude, Android/iOS, Free accounts; first successful journey <=120s. No recruitment or spend without approval.
 
-## 2026-12-22 21:01 Israel
-Founder #8 comments 7961503929/7961587753/7961636503: two testers tonight, manual technical setup accepted, prioritize plugin release, eligible adult testers only; four-cell Free matrix remains. No verified new device install; tonight target at risk, Jan 3 forecast conditional, not commitment. CTO: tonight report exact install steps, security, unsupported cells; QA: actual chat trace before counting user; Trainer: canonical instructions on both hosts. #13 PR14 merged, CI29 green, CTO reports live GPS MCP smoke, not chat E2E or ETA. Do not block #8 on direct MOT. #11 P0 per later founder decision, persistent capture not evidenced. Proposed Dec23 owner estimates remain. Pilot 30 days starts only on consented actual usage; existing gates unchanged.
+## Latest evidence
+- Repository: public yoavip/Gothere, default branch main; authenticated connector confirms admin/push access.
+- Founder vision: PR #48 remains OPEN, unmerged. Read docs/product-vision.md on branch docs/community-verified-vision-2026-12-24. Gozar independent bidirectional REST data service; Yalla first client; MCP optional. Vision is not implementation.
+- Plugin Creator listing read live 2026-12-28: Gothere MCP is USER scope, PRIVATE, version 1.0.1. No permissions or publication changed.
+- Current official OpenAI Sites Help page says Sites available Plus/Pro/Business/Enterprise and explicitly not Free/Go. External viewer access does not grant connected-app access. Thus Sites is not a verified ChatGPT Free distribution route.
+- Official Plugin Directory submission exists: ZIP + automated checks + review + approval + explicit publish; stable public HTTPS MCP and individual/business identity verification required. Actual package eligibility, approval, Free plan access and Android/iOS use remain unverified.
+- Claude official docs: remote custom MCP available Free, one custom connector limit; mobile installation beta, web/Desktop primary setup. Historical founder Android partial connection only; no current independent 4-cell proof.
+- PR #63 remains draft, not merged; describes partial #62 feedback/auth foundation and explicitly not ready for merge. #62 remains open.
+- #69 created for P0 Free/Sites/plugin distribution evidence; #70 created for Gozar commercial readiness, licence matrix and unit-cost measurement.
+- No new verified pilot user or first-journey evidence in this run. CI evidence: no combined-status entries returned for short SHA d02fb448; this is not a CI pass/fail result. Historical main verification 116 passed / production smoke 24 failed (run 51756423874) remains last recorded baseline until a new full run is verified.
 
+## Critical path / forecast
+1. #8/#69: CTO determine public Plugin Directory eligibility and package readiness; QA verify fresh Free Android/iOS installs and first journey; Trainer prove canonical instructions.
+2. #11/#70: durable permitted provider capture and cost metering; preserve licensing/privacy gates.
+3. #62/#63: authenticated opt-in feedback/telemetry, deletion, retention, integration and production verification.
+4. QA independent end-to-end acceptance across four cells, <=120s install-to-first-success; COO readiness; founder recruitment approval.
+Forecast: 2027-01-03 ten-user goal HIGH RISK / not currently credible. No fresh Free install, no E2E evidence, PR #63 draft, and no confirmed agent estimates in this run. Do not infer a revised delivery date from issue creation.
 
-## 2026-12-23 00:56 Israel
-16 open issues; CI 61 green on 2690121, not E2E. New live_arrivals and weighted driving ETA floor code, regression tests; QA commit 52bf6bf reports production timeout in title. No verified new install in #8; Dec22 two-user milestone not evidenced by midnight. Jan3 remains at risk, no credible forecast. CTO #8 Dec23 proposed: report submission receipt/status, exact Free install steps, four cells and ETA; QA actual chat and official planner cross-check; Trainer verify canonical version. #11 parallel P0 per superseding founder comment; no persistent capture evidence reviewed. No recruitment.
+## Work requests
+- #69 CTO + QA + Trainer: evidence and owner/ETA for public plugin path and four-cell Free matrix. No public publish or spend without founder approval.
+- #70 CTO + QA: source-specific commercial rights, API readiness, data quality and per-1,000-query cost evidence.
+- #62/#63: preserve consent, auth, retention/deletion and telemetry gate.
+Owners are roles only; GitHub issues currently have no assignees. Requested ETAs are not yet received.
 
-## 2026-12-26 17:00 Israel
-P0 #8/#62: private plugin 1.0.1 confirmed; external Free install not verified. PR63 draft, feedback foundation only. Main d02fb448 verification 116 success, production smoke 24 failure; capabilities retry succeeded but not E2E. Jan3 target at high risk, no reliable forecast. Proposed Dec28 CTO/QA evidence and ETA; Trainer canonical instructions; founder approval before recruitment. #11 parallel, no change to founder priorities. Gozar B2B research separate, no deployment.
+## 30-day pilot gates
+10 real consenting users; first successful journey <=120s; 8/10 first trip, 6/10 repeat week 2, 5/10 active week 4, 3/10 credible non-binding paid-intent at explicit price. No payment. No precise location/raw prompts by default. Expand to 100 only after quality, privacy, security and unit-cost review.
