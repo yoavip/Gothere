@@ -18,3 +18,15 @@
 
 ## 2026-12-26 17:00 Israel
 PR48 open; PR63 draft (#62), #64/#65 open historical APIs. Main d02fb448 verification 116 passed, production smoke 24 failed (https://github.com/yoavip/Gothere/actions/runs/51756423874). Capabilities first timeout, retry returned same commit; Google auto configured, Freebus absent, capture central verified but process writes zero. Private plugin 1.0.1 confirmed via creator listing. No external install or real user count verified. Historical gap Dec23–26 not fully reconstructed.
+
+
+## 2026-12-28 21:04 Israel
+- Repository read via authenticated GitHub connector; main is default branch, push permission confirmed. Vision branch document read; PR #48 remains open/unmerged (updated 2026-12-24 20:52:47Z). This is a founder vision, not implementation.
+- Live Plugin Creator listing: Gothere MCP USER/PRIVATE, version 1.0.1. No public release or settings changed.
+- Current OpenAI Sites Help Center says Sites not available on Free/Go; available Plus/Pro/Business/Enterprise. Public plugin submission requires ZIP, automated checks, review, explicit publish and identity verification. Free directory availability not confirmed. Sources: https://help.openai.com/en/articles/20001339-creating-and-using-chatgpt-sites ; https://developers.openai.com/plugins/deploy/submission ; https://developers.openai.com/plugins/deploy/app-review .
+- Claude official docs confirm Free remote custom MCP (one connector) and mobile connector install beta; web/Desktop primary setup. No fresh four-cell device test. https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp ; https://support.claude.com/en/articles/11176164-use-connectors-to-extend-claude-s-capabilities .
+- PR #63 remains draft; #62 open. No real passenger enrollment evidenced. Short-SHA combined status query for d02fb448 returned no statuses; not interpreted as CI pass. Historical run 51756423874 remains last recorded verification 116 passed / production smoke 24 failed.
+- #69 created for CTO/QA/Trainer distribution evidence; #70 created for Gozar commercial readiness/licensing/unit cost evidence. Both open, unassigned; no ETA yet.
+- International research: Netherlands CC0/commercial NDOV with best-effort realtime and separate agreement for premium/redundant network; England BODS free commercial bus data, SIRI-VM 10–30 sec; Switzerland national GTFS/GTFS-RT, API key and rate limits/contracts for higher use; Singapore LTA commercial API and 10m calls/day threshold; Germany aggregated GTFS-RT CC BY-SA 4.0, no completeness/availability/correctness guarantee. Research links in cfo-research-2026-12-28.md.
+- CFO arithmetic correction: previous 2026-12-28 17:00 break-even figures were incorrect. New sensitivity model explicitly weights paid/free contributions and separates 15% gross-fee vs 3% gross-fee assumptions; see cfo-research-2026-12-28.md. All prices/costs/conversion remain hypotheses, not measured.
+- No user recruitment, personal data collection, payment, spend, external outreach, or code changes.
