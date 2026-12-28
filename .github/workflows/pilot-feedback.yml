@@ -30,7 +30,7 @@ jobs:
           python-version: '3.12'
       - run: pip install -r requirements.txt
       - run: python -m py_compile pilot_feedback.py pilot_api.py server.py provider_capture.py live_gateway.py
-      - run: python -m unittest -v test_pilot_feedback test_pilot_api test_pilot_postgres test_pilot_server
+      - run: python -m unittest -v test_pilot_feedback test_pilot_api test_pilot_postgres test_pilot_server test_pilot_smoke
   mobile-browser:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
