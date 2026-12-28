@@ -12,7 +12,7 @@ import uuid
 
 BASE = 'https://databus-mcp.onrender.com/api/v1/pilot/'
 # Fixed public transit test fixture, not an actual passenger's location.
-ARGS = {'stopCode': '52394', 'line': '301'}
+ARGS = {'stopCode': '52394', 'line': '991'}
 
 
 class RejectRedirect(urllib.request.HTTPRedirectHandler):
@@ -73,8 +73,11 @@ def smoke(invite, admin, sha):
                           if operation == 'scheduled_arrivals' else result.get('scheduled', []))
             if not departures:
                 raise RuntimeError('No scheduled evidence; retry in an appropriate service window')
-            if operation == 'live_arrivals' and not result.get('gps'):
-                raise RuntimeError('No GPS query evidence; live acceptance not verified')
+            if operation == 'live_arrivals' and not any(
+                    peer.get('status') == 'fresh' and peer.get('positions')
+                    for group in result.get('gps', [])
+                    for peer in group.get('result', {}).get('providers', [])):
+                raise RuntimeError('No fresh GPS evidence; live acceptance not verified')
             feedback = post('feedback', token, {'session_id':sid,'event_id':event,'rating':4,
                                                  'category':'other','outcome':'unknown'})
             if feedback.get('status') != 'stored':

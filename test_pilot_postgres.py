@@ -37,7 +37,7 @@ class PilotPostgres(unittest.IsolatedAsyncioTestCase):
             db.execute("DROP SCHEMA IF EXISTS gothere_private CASCADE")
         async def scheduled(stopCode, line):
             return {"provider":"BusBuzz","evidence_kind":"scheduled",
-                    "result":{"structuredContent":{"departures":[{"stop":stopCode,"line":line}]}}}
+                    "result":{"structuredContent":{"status":"ok","departures":[{"stop":stopCode,"line":line}]}}}
         async def fail(stopCode,line):
             raise RuntimeError("PRIVATE")
         async def endpoint(req):

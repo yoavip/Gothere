@@ -45,3 +45,8 @@ class CorrelationTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class RealProviderStatusTests(unittest.TestCase):
+    def test_nested_no_service_not_success(self):
+        self.assertEqual(p.metadata("scheduled_arrivals", {"result":{"structuredContent":{"status":"no_service","departures":[]}}})["status"],"no_service")
+        self.assertEqual(p.metadata("live_arrivals", {"scheduled":[],"gps":[]})["status"],"no_service")

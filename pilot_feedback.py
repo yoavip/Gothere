@@ -109,7 +109,7 @@ def export(admin_token):
 
 OPERATIONS = {"plan_journey", "scheduled_arrivals", "live_arrivals"}
 PROVIDERS = {"databus", "stride", "stride_lite", "openbus_raw", "busbuzz", "google_routes", "freebus"}
-STATUSES = {"ok", "error", "no_routes", "no_results", "no_itineraries", "not_configured",
+STATUSES = {"ok", "error", "no_routes", "no_results", "no_itineraries", "no_service", "not_configured",
             "requires_coordinates", "requires_stop", "unsupported_modes", "quota_exhausted",
             "quota_unavailable", "source_unavailable", "explicit_provider_required",
             "no_matched_observed_calls", "no_matching_departure", "timeout",
@@ -125,6 +125,13 @@ def metadata(operation, result, failed=False):
     """
     data = result if isinstance(result, dict) else {}
     status = "error" if failed else safe_status(data.get("status", "ok"))
+    if not failed and operation == "scheduled_arrivals":
+        nested = data.get("result")
+        nested = nested.get("structuredContent") if isinstance(nested, dict) else None
+        if isinstance(nested, dict):
+            status = safe_status(nested.get("status", "unknown"))
+    if not failed and operation == "live_arrivals" and isinstance(data.get("scheduled"), list) and not data["scheduled"]:
+        status = "no_service"
     item = {"status": status}
     version = os.getenv("RENDER_GIT_COMMIT") or os.getenv("GIT_COMMIT") or ""
     item["version"] = version if re.fullmatch(r"[0-9a-fA-F]{40}", version) else None

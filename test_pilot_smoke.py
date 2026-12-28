@@ -19,7 +19,7 @@ class PilotSmokeTest(unittest.TestCase):
                 return {'session_id':SID,'session_token':'session'} if data['consent'] else {}
             if action == 'operation':
                 return {'status':'completed','event_id':EVENTS[len(rows)],'result':{
-                    'scheduled':[{}],'gps':[{}],'result':{'structuredContent':{'departures':[{}]}}}}
+                    'scheduled':[{}],'gps':[{'result':{'providers':[{'status':'fresh','positions':[{}]}]}}],'result':{'structuredContent':{'departures':[{}]}}}}
             if action == 'feedback' and expected == 200:
                 rows.append({'session_id':SID,'event_id':data['event_id'],'metadata':{'version':SHA,'status':'ok'},
                              'version':SHA,'success':True,'operation':'synthetic','elapsed_ms':1})
