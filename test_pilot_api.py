@@ -81,3 +81,15 @@ class ApiTests(unittest.IsolatedAsyncioTestCase):
     async def test_body_limit(self):
         res=await self.post("feedback",{"comment":"x"*9000})
         self.assertEqual(res.status_code,413)
+
+
+    async def test_mobile_page_headers(self):
+        from pilot_page import page
+        from starlette.requests import Request
+        res=await page(Request({"type":"http","method":"GET","path":"/pilot","headers":[]}))
+        self.assertEqual(res.status_code,200)
+        self.assertEqual(res.headers["cache-control"],"no-store")
+        self.assertIn("frame-ancestors 'none'",res.headers["content-security-policy"])
+        self.assertIn("connect-src 'self'",res.headers["content-security-policy"])
+        self.assertNotIn("__NONCE__",res.body.decode())
+        self.assertNotIn("localStorage",res.body.decode())

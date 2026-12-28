@@ -452,11 +452,16 @@ def eta_pilot_worker():
 # Pilot feedback, deliberately separate from anonymous transit requests.
 import pilot_api
 import pilot_feedback
+import pilot_page
 from mcp.server.fastmcp import Context
 
 PILOT_OPERATIONS = {"plan_journey": plan_journey, "scheduled_arrivals": scheduled_arrivals,
                     "live_arrivals": live_arrivals}
 pilot_slots = asyncio.Semaphore(4)
+
+@mcp.custom_route("/pilot", methods=["GET"])
+async def pilot_feedback_page(request):
+    return await pilot_page.page(request)
 
 @mcp.custom_route("/api/v1/pilot/{action}", methods=["POST"])
 async def pilot_api_route(request):

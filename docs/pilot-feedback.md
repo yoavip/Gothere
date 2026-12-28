@@ -14,6 +14,8 @@ Set `PILOT_ENABLED=1` only after the review and controlled synthetic smoke are r
 - `/api/v1/pilot/export`, admin credential, body `{}`: latest up to 1,000 feedbacks with attached allowlisted operation metadata; no session tokens. Do not treat this bounded export as an exhaustive history.
 - `/api/v1/pilot/revoke`, session credential, body `{"session_id":"<id>"}`: deletes session and dependent feedback/events. A new session requires consent again.
 
+A mobile-friendly manual feedback form is served at GET /pilot (same origin). It accepts the invite, confirms consent, and submits/revokes with credentials in memory only. General feedback does not require an event ID; to correlate a journey, supply the event_id returned by an authenticated operation. The user must keep session credentials safely if they want to return after closing the page.
+
 Never send credentials via URL or paste them into chat. Only use a trusted HTTP client that can set Authorization securely. For MCP, tools `pilot_operation` and `submit_feedback` also require the session bearer in the underlying HTTP connection; secrets are not model tool arguments. The current public connector does not establish such a bearer automatically; mobile/free-account onboarding remains an explicit acceptance gate. Anonymous existing tools remain unchanged.
 
 ## Verification
