@@ -1,9 +1,9 @@
 """Mobile-sized Chromium smoke. REST endpoints are stubbed; no provider calls."""
 import json
-from playwright.sync_api import sync_playwright
 from pilot_page import HTML
 
 def main():
+    from playwright.sync_api import sync_playwright
     with sync_playwright() as p:
         browser=p.chromium.launch(headless=True)
         page=browser.new_page(viewport={"width":390,"height":844},is_mobile=True,has_touch=True)
