@@ -21,3 +21,12 @@ R5 partial mitigation: PR14 and CI29 verified; CTO reports live GPS smoke, share
 
 ## 2026-12-26
 Production smoke failure + transient timeout: CTO investigate, QA independent chat before pilot. Private plugin distribution blocked by official Sites rules; hosting free only through Jan31 2027, later cost unknown. Gozar licensing: source-specific commercial redistribution and retention rights required; no raw personal location resale. B2B demand and costs unmeasured. Jan3 high risk.
+
+
+## 2026-12-28 21:04 Israel update
+R1 escalated: current official Sites Help Center explicitly says Sites unavailable on Free/Go. Owned GoThere plugin remains USER/PRIVATE v1.0.1. Public Plugin Directory path is documented but review, identity verification, Free eligibility and mobile install are unverified. #69 requests CTO/QA/Trainer evidence. Do not claim Sites Free availability.
+R2/R8 unchanged critical: no fresh Free device E2E evidence or real pilot users; Jan3 target remains high risk, no credible ETA.
+R6/R11: Gozar commercial reuse is source-specific. Netherlands NDOV CC0 commercial data has best-effort realtime and separate higher-reliability agreement; Switzerland service-based data needs registration/API key and may require paid contract above limits; Singapore LTA terms allow commercial use subject to threshold/terms; UK BODS commercial use supported. No source licence can be generalized to all feeds. #70 requests matrix and cost/quality metrics.
+R9 correction: previous Dec28 17:00 break-even numbers were arithmetically inconsistent. Corrected weighted-contribution sensitivities are in business/cfo-research-2026-12-28.md. Inputs remain assumptions; actual fan-out, hosting, AI, support, retention and store/payment fees are unmeasured.
+R12 high: Gozar lacks independently evidenced API quality/SLA and willingness-to-pay; do not sell SLA or claim superior accuracy before paired ground truth and coverage metrics.
+No spend, recruitment, external outreach, publication or personal data collection.
