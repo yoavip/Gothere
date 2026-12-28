@@ -55,7 +55,7 @@ Illustrative Yalla subscription model:
 - Price ₪19.90 incl VAT 18%; net ex-VAT = ₪16.86.
 - Paid-user direct cost assumption ₪3/month; free-user cost assumption ₪0.50/month; fixed monthly cost assumption ₪3,000; no salary, marketing, support labour, tax beyond VAT, or acquisition cost.
 - Scenario A store/payment fee 15% of gross price (assumption, not a verified fee for this product): 3% conversion contribution/active user ≈ -₪0.16 (no break-even); 5% ≈ ₪0.07 (break-even ~43,500 active); 10% ≈ ₪0.64 (~4,700); 15% ≈ ₪1.28 (~2,350).
-- Scenario B 3% fee assumption: 3% conversion ≈ -₪0.03 (no break-even); 5% ≈ ₪0.19 (~16,000); 10% ≈ ₪0.88 (~3,420); 15% ≈ ₪1.56 (~1,920).
+- Scenario B 3% fee assumption: 3% conversion ≈ -₪0.09 (no break-even); 5% ≈ ₪0.19 (~16,000); 10% ≈ ₪0.88 (~3,420); 15% ≈ ₪1.56 (~1,920).
 These are sensitivities only; verify fee by country/storefront/payment route and actual costs. The previous 2026-12-28 17:00 model's break-even numbers were incorrect because weighted contribution and fee base were not applied consistently; this document corrects the arithmetic, not the underlying assumptions.
 
 ## Metrics and pilot gates
