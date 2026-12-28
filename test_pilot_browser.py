@@ -3,7 +3,7 @@ import json
 from pilot_page import HTML
 
 def main():
-    from playwright.sync_api import sync_playwright
+    from playwright.sync_api import sync_playwright, expect
     with sync_playwright() as p:
         browser=p.chromium.launch(headless=True)
         page=browser.new_page(viewport={"width":390,"height":844},is_mobile=True,has_touch=True)
@@ -26,7 +26,7 @@ def main():
         page.locator("#invite").fill("y"*43)
         page.locator("#consent").check()
         page.locator("#start button").click()
-        page.wait_for_function("document.querySelector('#sid').value.length===36")
+        expect(page.locator("#sid")).to_have_value("12345678-1234-1234-1234-123456789012")
         page.locator("#rating").select_option("4")
         page.locator("#comment").fill("בדיקה")
         page.locator("#send button").click()
@@ -34,14 +34,14 @@ def main():
         assert len(calls)==1
         page.locator("#approved").check()
         page.locator("#send button").click()
-        page.wait_for_function("document.querySelector('#status').textContent.includes('test-id')")
+        expect(page.locator("#status")).to_contain_text("test-id")
         assert calls[-1][1]=="Bearer "+"x"*43
         assert calls[-1][2]["approved"] is True
         assert "token" not in calls[-1][2]
         assert page.evaluate("localStorage.length + sessionStorage.length")==0
         page.on("dialog",lambda dialog:dialog.accept())
         page.locator("#revoke").click()
-        page.wait_for_function("document.querySelector('#status').textContent.includes('נמחקו')")
+        expect(page.locator("#status")).to_contain_text("נמחקו")
         assert page.locator("#key").input_value()==""
         assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
         print("Mobile browser smoke PASS: consent, start, comment approval, feedback, header-only token, no browser storage, revoke, 390px no overflow. Simulated REST.")
