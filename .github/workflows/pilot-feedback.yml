@@ -1,0 +1,47 @@
+name: Pilot feedback checks
+on:
+  pull_request:
+  push:
+    branches: [pilot-feedback-62, product-development]
+permissions:
+  contents: read
+jobs:
+  pilot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: pilot
+          POSTGRES_PASSWORD: pilot
+          POSTGRES_DB: pilot_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U pilot -d pilot_test"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+    env:
+      PILOT_TEST_DATABASE_URL: postgresql://pilot:pilot@127.0.0.1:5432/pilot_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r requirements.txt
+      - run: python -m py_compile pilot_feedback.py pilot_api.py server.py provider_capture.py live_gateway.py
+      - run: python -m unittest discover -v
+      - run: python -m unittest evals.test_runner -v
+      - run: python -c "import server; import unified_server"
+  mobile-browser:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r requirements.txt playwright
+      - run: python -m playwright install --with-deps chromium
+      - run: python test_pilot_browser.py

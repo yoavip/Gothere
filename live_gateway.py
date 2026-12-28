@@ -6,6 +6,7 @@ import statistics
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
+from contextvars import copy_context
 from datetime import datetime, timedelta, timezone
 from urllib.parse import urlencode
 from urllib.request import urlopen
@@ -218,7 +219,7 @@ class LiveGateway:
                         break
             else:
                 with ThreadPoolExecutor(max_workers=len(sources)) as pool:
-                    reports=list(pool.map(lambda s:self.one(s,line_ref),sources))
+                    reports=[f.result() for f in [pool.submit(copy_context().run,self.one,s,line_ref) for s in sources]]
             # Recheck age after waiting for slow peers: no stale GPS can leak into live results.
             for report in reports:
                 good=[]
