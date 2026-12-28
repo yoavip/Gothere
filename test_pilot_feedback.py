@@ -22,5 +22,26 @@ class FeedbackTests(unittest.TestCase):
             with self.assertRaises(PermissionError):
                 p.authorize("","PILOT_INVITE_TOKEN")
 
+
+class CorrelationTests(unittest.TestCase):
+    def test_metadata_is_allowlisted(self):
+        data = {"status":"ok", "provider":"google_routes", "origin":"private",
+                "itineraries":[{"location":"private"}], "evidence_kind":"provider_estimate",
+                "fallback_from":{"provider":"freebus","status":"timeout","private":"secret"},
+                "token":"secret"}
+        info=p.metadata("plan_journey",data)
+        self.assertEqual(info["itineraries_count"],1)
+        self.assertEqual(info["fallback_from_status"],"timeout")
+        self.assertNotIn("private",str(info))
+        self.assertNotIn("secret",str(info))
+    def test_failed_metadata(self):
+        self.assertEqual(p.metadata("plan_journey", {"status":"secret"}, True)["status"],"error")
+    def test_invalid_session_id(self):
+        from unittest.mock import Mock
+        cur=Mock()
+        with self.assertRaises(PermissionError):
+            p.verify(cur,"bad","x"*43)
+        cur.execute.assert_not_called()
+
 if __name__ == "__main__":
     unittest.main()
