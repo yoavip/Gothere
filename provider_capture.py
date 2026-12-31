@@ -4,6 +4,7 @@ Never capture request headers, credentials, arbitrary URLs, or user text.
 Only explicitly allowlisted public transport sources are admitted. Google and
 other contractual sources need separate metadata-only integration.
 """
+from contextvars import ContextVar
 import hashlib
 import json
 import logging
@@ -27,6 +28,7 @@ PUBLIC = {'gtfs_stops','gtfs_routes','gtfs_rides','gtfs_ride_stops',
           'stop_arrivals','rides_execution','route_timetable'}
 SAFE_FILTER = re.compile(r'^(limit|offset|gtfs_(?:stop|ride|route)_ids|gtfs_stop__code|gtfs_route__line_refs?|gtfs_route__date_(?:from|to)|gtfs_ride__start_time_(?:from|to)|(?:arrival|recorded_at)_time_(?:from|to)|siri_routes?__line_refs?|siri_ride_ids|siri_ride__journey_ref)$')
 SAFE_VALUE = re.compile(r'^[0-9TZ:+.,_-]{1,128}$')
+suppress_capture = ContextVar("pilot_suppress_capture", default=False)
 LOCK = threading.Lock()
 LAST = {'central_writes':0,'spooled':0,'capture_errors':0}
 DDL = (
@@ -128,6 +130,8 @@ def persist(event,payload):
             LOG.warning('Provider capture pending central ingestion')
 
 def observe(url,call):
+    if suppress_capture.get():
+        return call()
     info=classify(url)
     if not info:return call()
     provider,path,filters,retain=info

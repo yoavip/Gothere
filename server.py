@@ -448,8 +448,74 @@ def eta_pilot_worker():
                 log.warning("ETA pilot sample failed: %s", type(exc).__name__)
         time.sleep(120)
 
+
+# Pilot feedback, deliberately separate from anonymous transit requests.
+import pilot_api
+import pilot_feedback
+import pilot_page
+from mcp.server.fastmcp import Context
+
+PILOT_OPERATIONS = {"plan_journey": plan_journey, "scheduled_arrivals": scheduled_arrivals,
+                    "live_arrivals": live_arrivals}
+pilot_slots = asyncio.Semaphore(4)
+
+@mcp.custom_route("/pilot", methods=["GET"])
+async def pilot_feedback_page(request):
+    return await pilot_page.page(request)
+
+@mcp.custom_route("/api/v1/pilot/{action}", methods=["POST"])
+async def pilot_api_route(request):
+    async with pilot_slots:
+        return await pilot_api.handle(request, PILOT_OPERATIONS)
+
+def pilot_request_token(ctx: Context):
+    request = ctx.request_context.request
+    if request is None:
+        raise PermissionError("Pilot requires an authenticated HTTP connection")
+    return pilot_api.bearer(request.headers)
+
+@mcp.tool(annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False))
+async def submit_feedback(session_id: str, rating: int, category: str, ctx: Context,
+                          outcome: str = "unknown", comment: str | None = None,
+                          approved: bool = False, event_id: str | None = None) -> dict:
+    """Send opt-in pilot feedback. Ask user to approve the exact comment before sharing; omit sensitive details. Requires configured HTTP session bearer credential, never ask for a token in chat."""
+    try:
+        async with pilot_slots:
+            return await pilot_api.submit(session_id, pilot_request_token(ctx), rating, category, outcome,
+                                          comment, approved, event_id)
+    except PermissionError:
+        return {"status":"unauthorized"}
+    except (ValueError, TypeError):
+        return {"status":"invalid_request"}
+    except Exception:
+        return {"status":"storage_unavailable"}
+
+@mcp.tool(annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False))
+async def pilot_operation(session_id: str, operation: str, arguments: dict, ctx: Context) -> dict:
+    """Run an authenticated pilot plan_journey, scheduled_arrivals or live_arrivals operation. Returns a server-generated event_id for feedback; no raw journey payload in pilot logs."""
+    try:
+        async with pilot_slots:
+            return await pilot_api.run_operation(PILOT_OPERATIONS, session_id, pilot_request_token(ctx), operation, arguments)
+    except PermissionError:
+        return {"status":"unauthorized"}
+    except (ValueError, TypeError):
+        return {"status":"invalid_request"}
+    except Exception:
+        return {"status":"storage_unavailable"}
+
+def pilot_retention_worker():
+    import logging
+    while True:
+        try:
+            pilot_feedback.cleanup()
+        except Exception:
+            logging.getLogger("gothere.pilot").warning("Pilot cleanup failed")
+        time.sleep(3600)
+
 if __name__=='__main__':
     if os.getenv("ETA_PILOT_ENABLED") == "1" and os.getenv("DATABASE_URL"):
         threading.Thread(target=eta_pilot_worker, daemon=True, name="eta-pilot").start()
+    if os.getenv("DATABASE_URL") and (os.getenv("PILOT_ENABLED") == "1" or os.getenv("PILOT_ADMIN_TOKEN")):
+        threading.Thread(target=pilot_retention_worker, daemon=True, name="pilot-retention").start()
     mcp.run(transport='streamable-http')
 
