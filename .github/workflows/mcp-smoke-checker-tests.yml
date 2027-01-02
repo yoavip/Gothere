@@ -1,0 +1,21 @@
+name: MCP smoke checker regression
+on:
+  pull_request:
+    paths:
+      - 'scripts/production_mcp_smoke.py'
+      - 'scripts/test_production_mcp_smoke.py'
+      - '.github/workflows/mcp-smoke-checker-tests.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  smoke-checker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install 'mcp>=1.12,<2' 'jsonschema>=4,<5'
+      - run: python -m unittest scripts.test_production_mcp_smoke -v
