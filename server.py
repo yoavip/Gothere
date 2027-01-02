@@ -448,6 +448,10 @@ def eta_pilot_worker():
                 log.warning("ETA pilot sample failed: %s", type(exc).__name__)
         time.sleep(120)
 
+# Opt-in mobile REST pilot; does not alter existing MCP tools.
+from yalla_live_api import install as install_live_api
+install_live_api(mcp)
+
 if __name__=='__main__':
     if os.getenv("ETA_PILOT_ENABLED") == "1" and os.getenv("DATABASE_URL"):
         threading.Thread(target=eta_pilot_worker, daemon=True, name="eta-pilot").start()
