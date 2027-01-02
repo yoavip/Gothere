@@ -42,6 +42,66 @@ def check(data):
         if isinstance(obj, dict) and (obj.get("isError") or obj.get("status") in ("error", "failed", "unavailable", "not_configured", "quota_exceeded")):
             raise RuntimeError("Provider reported failure")
 
+def check_route_provider_status(data):
+    """Validate routing readiness; the top-level status describes FreeBus only."""
+    if not isinstance(data, dict) or data.get("provider") != "freebus" or data.get("isError"):
+        raise ValueError("Invalid FreeBus status response")
+    planner = data.get("route_planner")
+    if not isinstance(planner, dict):
+        raise ValueError("Missing route_planner")
+    google = planner.get("google_configuration")
+    if not isinstance(google, dict):
+        raise ValueError("Missing google_configuration")
+    # Production smoke explicitly exercises Google, so it must be configured.
+    if (google.get("configured") is not True
+            or google.get("quota_storage_configured") is not True
+            or planner.get("google_routes") != "configured"
+            or google.get("isError")):
+        raise RuntimeError("Required Google Routes provider is not configured")
+    freebus_configured = planner.get("freebus_configured")
+    if type(freebus_configured) is not bool:
+        raise ValueError("Invalid FreeBus configuration flag")
+    providers = planner.get("providers")
+    expected = ["freebus", "google_routes"] if freebus_configured else ["google_routes"]
+    if (not isinstance(providers, list) or providers != expected
+            or planner.get("configured") is not True):
+        raise ValueError("Inconsistent configured providers")
+    enabled = google.get("automatic_selection_enabled")
+    if type(enabled) is not bool:
+        raise ValueError("Invalid automatic routing flag")
+    automatic = "freebus" if freebus_configured else ("google_routes" if enabled else None)
+    if (automatic is None or planner.get("automatic_provider") != automatic
+            or planner.get("provider") != automatic):
+        raise RuntimeError("Automatic routing is not configured consistently")
+    status = data.get("status")
+    if status == "not_configured" and not freebus_configured:
+        return ["Optional FreeBus is not configured; Google Routes configuration is present (not a live probe)."]
+    if status != "ready" or not freebus_configured:
+        raise RuntimeError("FreeBus readiness failure or inconsistent status")
+    return []
+
+
+def check_tool(name, data):
+    if name == "route_provider_status":
+        return check_route_provider_status(data)
+    check(data)
+    if name in ("google_plan_journey", "plan_journey"):
+        # Only explicit, valid empty-route outcomes are nontechnical failures.
+        # Unknown statuses (including quota and provider errors) must fail.
+        status = data.get("status")
+        key = "routes" if name == "google_plan_journey" else "itineraries"
+        empty_status = "no_routes" if name == "google_plan_journey" else "no_matching_itinerary"
+        routes = data.get(key)
+        # Automatic planning may preserve Google's no_routes response.
+        allowed_empty = (empty_status,) if name == "google_plan_journey" else (empty_status, "no_routes")
+        if status == "ok" and isinstance(routes, list) and routes:
+            return []
+        if status in allowed_empty and routes == []:
+            return ["No matching route for the smoke input; not proof of passenger journey success."]
+        raise RuntimeError("Journey provider failure or malformed result")
+    return []
+
+
 async def run():
     report = {"url": URL, "checks": [], "missing": [], "unexpected": []}
     failed = False
@@ -78,7 +138,9 @@ async def run():
                             args = ARGS[name]
                         Draft202012Validator(tool.inputSchema).validate(args)
                         data = payload(await session.call_tool(name, args))
-                        check(data)
+                        warnings = check_tool(name, data)
+                        if warnings:
+                            row["warnings"] = warnings
                         results[name] = data
                         if name == "server_info":
                             report["deployment"] = data.get("git_commit")
